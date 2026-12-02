@@ -1095,4 +1095,11 @@ config STACKCHAN_HOME_VOZ_RESUMEN
     default n
     depends on STACKCHAN_HOME_ENABLE
 
+config STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL
+    string "Dirección OTA del servidor de IA de casa (VM 102)"
+    default "http://192.168.1.12:8003/xiaozhi/ota/"
+    help
+        Se usa cuando en el robot está activado Ajustes -> AI.Agent -> Servidor.
+        Apagado: la nube de xiaozhi (CONFIG_OTA_URL). La barra final es obligatoria.
+
 endmenu

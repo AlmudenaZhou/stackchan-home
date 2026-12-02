@@ -9,7 +9,7 @@ endif()
 
 # stackchan-home: el sufijo "-home" hace que el firmware no se actualice solo
 # desde M5Stack (no sabe comparar esta versión), para no perder los cambios.
-set(PROJECT_VER "1.6.2-home")
+set(PROJECT_VER "1.7-home")
 add_definitions(-DFIRMWARE_VERSION=\"${PROJECT_VER}\")
 
 # Add this line to disable the specific warning

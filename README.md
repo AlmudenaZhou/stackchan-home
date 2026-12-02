@@ -72,3 +72,29 @@ La versión es `1.6.2-home`. El firmware no sabe comparar ese sufijo, así que n
 se actualiza solo y no pierde los cambios (salvo una actualización «forzada»
 desde el servidor de M5Stack). Para traer mejoras oficiales: actualizar
 `firmware/` al commit nuevo y volver a aplicar el segundo commit.
+
+## Servidor de la IA: casa o nube (desde 1.7-home)
+
+El asistente puede hablar con dos servidores:
+
+- **Nube de xiaozhi** (la de serie): `https://api.tenclass.net/xiaozhi/ota/` (`CONFIG_OTA_URL`). La voz sale de casa.
+- **Servidor de casa** (VM 102 del homelab): `http://192.168.1.12:8003/xiaozhi/ota/` (`CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL`). La voz no sale de casa: xiaozhi-server + Whisper + Ollama + Piper.
+
+### Cambiarlo en el robot
+
+**Ajustes → AI.Agent → Servidor**, interruptor «Usar el servidor de casa», **Confirm**. El robot se reinicia y, al arrancar el asistente, se conecta al servidor elegido. Esta pantalla no necesita red ni servidor: siempre se puede volver a la nube desde aquí.
+
+### Cómo funciona (código: `firmware/main/custom/servidor_ia.cpp`)
+
+- El firmware de xiaozhi (`xiaozhi-esp32/main/ota.cc`, `Ota::GetCheckVersionUrl()`) lee la clave `ota_url` del espacio `wifi` de la NVS. Si no existe, usa `CONFIG_OTA_URL` (la nube).
+- Activar «servidor de casa» guarda la dirección de casa en `wifi/ota_url` y **borra los espacios `mqtt` y `websocket`** de la NVS (la conexión que dio la nube). Motivo: `application.cc` usa el MQTT guardado si la OTA no responde o no trae protocolo, así que sin borrarlo el robot podría volver a la nube por su cuenta si el servidor de casa está apagado. Así, si el servidor de casa no responde, el robot da error y se queda sin asistente; la voz no sale de casa.
+- Desactivarlo borra `wifi/ota_url` y el espacio `websocket`; la nube vuelve a mandar su configuración (MQTT) en la siguiente OTA. La vinculación con la app no se toca.
+- No se toca nada más de la NVS: WiFi, calibración de los servos y vinculación siguen igual.
+- El menú reinicia el robot al salir (`_need_warm_reset`), que es cuando se vuelve a leer la dirección.
+- La entrada del menú está en `firmware/main/apps/app_setup/app_setup.cpp` (sección «AI.Agent», tras «Power Saving»).
+
+### Cambiarlo a mano
+
+- **Cambiar la dirección del servidor de casa** (otra IP o puerto): en `idf.py menuconfig`, menú de stackchan-home, «Dirección OTA del servidor de IA de casa», o en `sdkconfig` la línea `CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL="http://IP:8003/xiaozhi/ota/"` (la barra final es obligatoria). Compilar con `idf.py reconfigure build`, grabar, y en el robot apagar y volver a encender el interruptor (si no, sigue guardada la dirección vieja). También hay que cambiar `server.websocket` en la configuración de xiaozhi-server y las reglas del cortafuegos.
+- **Volver a la nube sin la pantalla de ajustes**: grabar otro firmware no basta (todos leen `wifi/ota_url`). La forma segura es restaurar la copia de la flash de fábrica (ver «Para volver al de fábrica» en el estado del homelab), que deja la NVS como venía.
+- **Comprobar qué servidor usa**: la pantalla de ajustes muestra el interruptor según lo guardado. En el registro serie sale `Setup-ServidorIA` al guardar. En la VM 102, `sudo docker logs xiaozhi` muestra cada conexión del robot (si no aparece nada al hablarle, está usando la nube).

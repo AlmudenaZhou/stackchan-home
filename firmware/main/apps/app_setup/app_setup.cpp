@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#include "custom/servidor_ia.h"
 #include "app_setup.h"
 #include "workers/feature_toggle.h"
 #include <hal/hal.h>
@@ -89,6 +90,12 @@ void AppSetup::onOpen()
                   _destroy_menu    = true;
                   _need_warm_reset = true;
                   _worker          = std::make_unique<XiaozhiPowerSavingWorker>();
+              }},
+             {"Servidor",
+              [&]() {
+                  _destroy_menu    = true;
+                  _need_warm_reset = true;
+                  _worker          = std::make_unique<ServidorIaWorker>();
               }}},
         },
         {
