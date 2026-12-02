@@ -1,0 +1,92 @@
+/*
+ * stackchan-home: tarjetas en pantalla para avisos y resumen.
+ *
+ * Usa la fuente de texto del propio firmware (BUILTIN_TEXT_FONT), que lleva
+ * más caracteres que las Montserrat de LVGL (estas solo traen ASCII y no
+ * pintarían tildes ni la ñ).
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#pragma once
+#include <lvgl.h>
+#include <hal/hal.h>
+#include <smooth_lvgl.hpp>
+#include <uitk/short_namespace.hpp>
+#include <stackchan/stackchan.h>
+#include <string>
+#include <string_view>
+#include <memory>
+
+LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
+
+namespace home {
+
+class CardView : public stackchan::avatar::Decorator {
+public:
+    // autoCloseMs = 0 -> se queda hasta que se pulse OK.
+    CardView(std::string_view title, std::string_view text, uint32_t colorBg, uint32_t colorText,
+             uint32_t autoCloseMs)
+        : _auto_close_ms(autoCloseMs), _created(GetHAL().millis())
+    {
+        _panel = std::make_unique<uitk::lvgl_cpp::Container>(lv_screen_active());
+        _panel->setBgColor(lv_color_hex(0x000000));
+        _panel->removeFlag(LV_OBJ_FLAG_SCROLLABLE);
+        _panel->align(LV_ALIGN_CENTER, 0, 0);
+        _panel->setBorderWidth(0);
+        _panel->setSize(320, 240);
+        _panel->setRadius(0);
+
+        _card = std::make_unique<uitk::lvgl_cpp::Container>(_panel->get());
+        _card->setBgColor(lv_color_hex(colorBg));
+        _card->align(LV_ALIGN_CENTER, 0, -26);
+        _card->setBorderWidth(0);
+        _card->setSize(304, 172);
+        _card->setRadius(18);
+        // El resumen puede ser largo: la tarjeta deja desplazar el texto con el dedo.
+        _card->addFlag(LV_OBJ_FLAG_SCROLLABLE);
+
+        _title = std::make_unique<uitk::lvgl_cpp::Label>(_card->get());
+        _title->align(LV_ALIGN_TOP_LEFT, 0, 0);
+        _title->setText(title);
+        _title->setTextFont(&BUILTIN_TEXT_FONT);
+        _title->setTextColor(lv_color_hex(colorText));
+
+        _msg = std::make_unique<uitk::lvgl_cpp::Label>(_card->get());
+        _msg->align(LV_ALIGN_TOP_LEFT, 0, 30);
+        _msg->setWidth(272);
+        _msg->setText(text);
+        _msg->setTextFont(&BUILTIN_TEXT_FONT);
+        _msg->setTextColor(lv_color_hex(colorText));
+        lv_label_set_long_mode(_msg->get(), LV_LABEL_LONG_WRAP);
+
+        _btn_ok = std::make_unique<uitk::lvgl_cpp::Button>(_panel->get());
+        _btn_ok->align(LV_ALIGN_CENTER, 0, 88);
+        _btn_ok->setBgColor(lv_color_hex(0xB8D3FD));
+        _btn_ok->setBorderWidth(0);
+        _btn_ok->setShadowWidth(0);
+        _btn_ok->setRadius(18);
+        _btn_ok->setSize(304, 44);
+        _btn_ok->label().setTextFont(&BUILTIN_TEXT_FONT);
+        _btn_ok->label().setTextColor(lv_color_hex(0x26206A));
+        _btn_ok->label().setText("OK");
+        _btn_ok->onClick().connect([this]() { requestDestroy(); });
+    }
+
+    void _update() override
+    {
+        if (_auto_close_ms > 0 && GetHAL().millis() - _created > _auto_close_ms) {
+            requestDestroy();
+        }
+    }
+
+private:
+    uint32_t _auto_close_ms;
+    uint32_t _created;
+    std::unique_ptr<uitk::lvgl_cpp::Container> _panel;
+    std::unique_ptr<uitk::lvgl_cpp::Container> _card;
+    std::unique_ptr<uitk::lvgl_cpp::Label> _title;
+    std::unique_ptr<uitk::lvgl_cpp::Label> _msg;
+    std::unique_ptr<uitk::lvgl_cpp::Button> _btn_ok;
+};
+
+}  // namespace home

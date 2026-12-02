@@ -134,6 +134,7 @@ void Hal::updateHeapStatusLog()
 #include <stackchan/stackchan.h>
 #include <apps/common/common.h>
 #include <assets/assets.h>
+#include <custom/home_plan.h>
 
 void Hal::xiaozhi_board_init()
 {
@@ -198,6 +199,9 @@ void Hal::startXiaozhi()
 
     // Start stackchan update task
     xTaskCreatePinnedToCore(_stackchan_update_task, "stackchan", 4096, NULL, 3, NULL, 1);
+
+    // stackchan-home: avisos de ejercicio y resumen del día (se apaga en menuconfig)
+    home::start();
 
     hal_bridge::start_xiaozhi_app();
 }

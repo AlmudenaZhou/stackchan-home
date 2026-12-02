@@ -1026,3 +1026,52 @@ menu "BLE prph Configuration"
             Use this option to enable resolving peer's address.
 
 endmenu
+
+menu "stackchan-home (avisos y resumen)"
+
+config STACKCHAN_HOME_ENABLE
+    bool "Activar avisos de ejercicio y resumen del día"
+    default y
+    help
+        Descarga avisos.json y resumen.json del servidor de casa y los
+        muestra en la cara. Apagado, el firmware queda como el de fábrica.
+
+config STACKCHAN_HOME_BASE_URL
+    string "URL del servidor de casa (sin barra final)"
+    default "http://192.168.1.47:8090"
+    depends on STACKCHAN_HOME_ENABLE
+
+config STACKCHAN_HOME_FETCH_MINUTES
+    int "Cada cuántos minutos descargar los ficheros"
+    default 15
+    range 1 120
+    depends on STACKCHAN_HOME_ENABLE
+
+config STACKCHAN_HOME_TZ
+    string "Zona horaria (formato POSIX; vacío = la del firmware)"
+    default "CET-1CEST,M3.5.0,M10.5.0/3"
+    depends on STACKCHAN_HOME_ENABLE
+
+config STACKCHAN_HOME_JORNADA_INICIO
+    int "Avisos por defecto: hora de inicio"
+    default 9
+    range 0 23
+    depends on STACKCHAN_HOME_ENABLE
+
+config STACKCHAN_HOME_JORNADA_FIN
+    int "Avisos por defecto: hora de fin"
+    default 18
+    range 1 24
+    depends on STACKCHAN_HOME_ENABLE
+
+config STACKCHAN_HOME_VOZ_AVISOS
+    bool "Decir los avisos con la voz del asistente (pasa por su nube)"
+    default y
+    depends on STACKCHAN_HOME_ENABLE
+
+config STACKCHAN_HOME_VOZ_RESUMEN
+    bool "Decir el resumen con la voz del asistente (pasa por su nube)"
+    default n
+    depends on STACKCHAN_HOME_ENABLE
+
+endmenu

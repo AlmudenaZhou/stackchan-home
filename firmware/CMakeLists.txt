@@ -7,7 +7,9 @@ if(CMAKE_GENERATOR MATCHES "^Ninja")
     set(CMAKE_NINJA_FORCE_RESPONSE_FILE TRUE CACHE INTERNAL "Use Ninja response files")
 endif()
 
-set(PROJECT_VER "1.6.2")
+# stackchan-home: el sufijo "-home" hace que el firmware no se actualice solo
+# desde M5Stack (no sabe comparar esta versión), para no perder los cambios.
+set(PROJECT_VER "1.6.2-home")
 add_definitions(-DFIRMWARE_VERSION=\"${PROJECT_VER}\")
 
 # Add this line to disable the specific warning
