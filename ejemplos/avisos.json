@@ -1,0 +1,8 @@
+{
+  "fecha": "2026-12-03",
+  "avisos": [
+    { "hora": "10:55", "tipo": "estirar",    "texto": "Reunión en 5 minutos: estira el cuello y los hombros." },
+    { "hora": "12:30", "tipo": "cinta",      "texto": "Tienes 40 minutos libres: 15 de cinta." },
+    { "hora": "16:00", "tipo": "levantarse", "texto": "Llevas una hora sentada. Levántate un momento." }
+  ]
+}

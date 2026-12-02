@@ -1,0 +1,12 @@
+# nginx que sirve al Stack-chan los JSON de /mnt/datos/stackchan (solo lectura).
+# Se levanta en el CT 100 con: docker compose up -d
+services:
+  stackchan-nginx:
+    image: nginx:1.29-alpine
+    container_name: stackchan-nginx
+    restart: unless-stopped
+    ports:
+      - "8090:80"
+    volumes:
+      - /mnt/datos/stackchan:/usr/share/nginx/html:ro
+      - ./default.conf:/etc/nginx/conf.d/default.conf:ro
