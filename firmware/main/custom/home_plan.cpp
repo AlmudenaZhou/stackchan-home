@@ -7,7 +7,7 @@
  *    del servidor de casa.
  *  - La hora la da el servidor (/hora); cada 20 s mira la hora local y dispara los avisos que tocan: tarjeta en
  *    la cara, sonido y, si está activado, voz del asistente.
- *  - Mantener la mano quieta en la cabeza 1-4 s muestra el resumen del día.
+ *  - Apoyar la mano en la cabeza 1,5-5 s muestra (y dice) el resumen del día.
  *  - Si no hay avisos.json de hoy, usa avisos por defecto (levantarse una vez
  *    por hora dentro del horario de trabajo).
  *
@@ -79,7 +79,6 @@ static std::atomic<bool> _pedir_resumen{false};
 static std::atomic<int64_t> _utc_base{0};      // segundos UTC en el momento de la base
 static std::atomic<int64_t> _mono_base_us{0};  // esp_timer_get_time() en ese momento
 static uint32_t _press_tick  = 0;
-static bool _hubo_deslizar   = false;
 
 /* -------------------------------------------------------------------------- */
 /*                                   Utilidades                               */
@@ -159,7 +158,7 @@ static bool parse_hora(const char* s, int& minuto)
 }
 
 // Descarga una URL a 'out'. Solo acepta 200 y cuerpos menores de kMaxBody.
-static bool http_get(const std::string& url, std::string& out)
+static bool http_get(const std::string& url, std::string& out, size_t maxBody = kMaxBody)
 {
     esp_http_client_config_t cfg{};
     cfg.url                   = url.c_str();
@@ -173,13 +172,13 @@ static bool http_get(const std::string& url, std::string& out)
     if (esp_http_client_open(c, 0) == ESP_OK) {
         int64_t len = esp_http_client_fetch_headers(c);
         int status  = esp_http_client_get_status_code(c);
-        if (status == 200 && len < static_cast<int64_t>(kMaxBody)) {
+        if (status == 200 && len < static_cast<int64_t>(maxBody)) {
             out.clear();
             char buf[512];
             int r = 0;
             while ((r = esp_http_client_read(c, buf, sizeof(buf))) > 0) {
                 out.append(buf, r);
-                if (out.size() > kMaxBody) {
+                if (out.size() > maxBody) {
                     out.clear();
                     r = -1;
                     break;
@@ -318,6 +317,36 @@ static void mostrar(std::string_view titulo, std::string_view texto, uint32_t co
     avatar.addDecorator(std::make_unique<CardView>(titulo, texto, colorBg, colorTexto, autoCloseMs));
 }
 
+// Identificador del audio de un texto: FNV-1a de 64 bits en hexadecimal. El
+// contenedor de Piper (servidor/piper/voz.py) calcula exactamente lo mismo.
+static std::string id_audio(const std::string& texto)
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+    for (unsigned char c : texto) {
+        h ^= c;
+        h *= 0x100000001b3ULL;
+    }
+    char buf[17];
+    snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(h));
+    return buf;
+}
+
+// Voz local: descarga el audio que Piper generó en la torre y lo reproduce.
+// Devuelve false si todavía no existe (se usa entonces la otra vía, si la hay).
+static bool decir_local(const std::string& texto)
+{
+#if CONFIG_STACKCHAN_HOME_VOZ_LOCAL
+    std::string ogg;
+    std::string url = std::string(CONFIG_STACKCHAN_HOME_BASE_URL) + "/audio/" + id_audio(texto) + ".ogg";
+    if (!http_get(url, ogg, 600 * 1024)) return false;
+    mclog::tagInfo(_tag, "voz local: {} bytes", ogg.size());
+    hal_bridge::app_play_sound(ogg);  // copia los datos: se puede liberar al volver
+    return true;
+#else
+    return false;
+#endif
+}
+
 // Pide al asistente de fábrica que lo diga en voz alta. El texto pasa por su
 // servidor en la nube: no usar para nada privado.
 static void decir_por_asistente(const std::string& texto)
@@ -332,6 +361,7 @@ static void disparar_aviso(const Aviso& a)
     mclog::tagInfo(_tag, "aviso {}: {}", a.tipo, a.texto);
     mostrar("¡Toca moverse!", a.texto, 0xFFDF9A, 0x47330A, 5 * 60 * 1000);
     hal_bridge::app_play_sound(OGG_NEW_NOTIFICATION);
+    if (decir_local(a.texto)) return;
 #if CONFIG_STACKCHAN_HOME_VOZ_AVISOS
     vTaskDelay(pdMS_TO_TICKS(1500));  // que termine el sonido antes de hablar
     decir_por_asistente(a.texto);
@@ -356,6 +386,7 @@ static void mostrar_resumen()
         return;
     }
     mostrar("Resumen del día", texto, 0xDDE7F5, 0x1F2A44, 0);
+    if (decir_local(texto)) return;
 #if CONFIG_STACKCHAN_HOME_VOZ_RESUMEN
     decir_por_asistente(texto);
 #endif
@@ -445,26 +476,23 @@ static void tarea(void*)
     }
 }
 
-// Mantener la mano quieta sobre la cabeza entre 1 y 4 s (sin deslizar) = pedir
-// el resumen. Un toque corto se disparaba sin querer al coger el robot; las
-// caricias (deslizar) siguen siendo del firmware.
+// Mano apoyada en la cabeza entre 1,5 y 5 s = pedir el resumen. El firmware
+// marca casi siempre un «deslizamiento» al apoyar la mano (los tres sensores se
+// van tapando), así que no se tiene en cuenta; lo que separa la mano apoyada de
+// una caricia (más corta) o de un falso toque del sensor (muy corto) es la duración.
 static void on_head_gesture(HeadPetGesture g)
 {
     switch (g) {
         case HeadPetGesture::Press:
-            _press_tick    = GetHAL().millis();
-            _hubo_deslizar = false;
+            _press_tick = GetHAL().millis();
             break;
-        case HeadPetGesture::SwipeForward:
-        case HeadPetGesture::SwipeBackward:
-            _hubo_deslizar = true;
-            break;
-        case HeadPetGesture::Release:
-            if (!_hubo_deslizar && GetHAL().millis() - _press_tick >= 1000 &&
-                GetHAL().millis() - _press_tick <= 4000) {
+        case HeadPetGesture::Release: {
+            uint32_t dur = GetHAL().millis() - _press_tick;
+            if (dur >= 1500 && dur <= 5000) {
                 _pedir_resumen = true;
             }
             break;
+        }
         default:
             break;
     }

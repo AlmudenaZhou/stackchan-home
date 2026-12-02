@@ -1070,6 +1070,14 @@ config STACKCHAN_HOME_JORNADA_FIN
     range 1 24
     depends on STACKCHAN_HOME_ENABLE
 
+config STACKCHAN_HOME_VOZ_LOCAL
+    bool "Voz local: reproducir el audio que genera Piper en la torre"
+    default y
+    depends on STACKCHAN_HOME_ENABLE
+    help
+        Pide /audio/<id>.ogg al servidor de casa. Si no existe, usa la voz
+        del asistente (solo si está activada abajo).
+
 config STACKCHAN_HOME_VOZ_AVISOS
     bool "Decir los avisos con la voz del asistente (pasa por su nube)"
     default y

@@ -1,0 +1,12 @@
+# Piper: convierte en voz (en local) los textos de avisos.json y resumen.json.
+# Se levanta en el CT 100 con: docker compose up -d --build
+services:
+  stackchan-piper:
+    build: .
+    image: stackchan-piper:local
+    container_name: stackchan-piper
+    restart: unless-stopped
+    user: "1002:1002"          # usuario stackchan: los audios quedan a su nombre
+    network_mode: none         # no necesita red: la voz ya está dentro de la imagen
+    volumes:
+      - /mnt/datos/stackchan:/datos

@@ -4,7 +4,8 @@ Firmware del Stack-chan oficial de M5Stack (K151, CoreS3) con dos añadidos
 para casa, sin quitar nada de lo que trae de fábrica:
 
 - **Avisos de ejercicio** (estirar, levantarse, cinta) a la hora que diga `avisos.json`.
-- **Resumen del día**: dejar la mano quieta en la cabeza 1-4 segundos muestra el texto de `resumen.json`.
+- **Resumen del día**: apoyar la mano en la cabeza entre 1,5 y 5 segundos muestra y dice el texto de `resumen.json`.
+- **Voz local con Piper** (`servidor/piper`): convierte en audio cada frase en la torre; el robot la descarga y la reproduce sin pasar por ninguna nube.
 
 Los dos ficheros, y la hora (`/hora`), los sirve un nginx en el servidor de casa
 (`http://192.168.1.47:8090`), solo en la red local.
@@ -14,7 +15,8 @@ Los dos ficheros, y la hora (`/hora`), los sirve un nginx en el servidor de casa
 | Carpeta | Qué hay |
 |---|---|
 | `firmware/` | Firmware oficial (`m5stack/StackChan`, commit `28b9f0c`) + cambios. Lo nuevo está en `firmware/main/custom/`. |
-| `servidor/nginx/` | `compose.yaml` y configuración del nginx que sirve los JSON. |
+| `servidor/nginx/` | `compose.yaml` y configuración del nginx que sirve los JSON, la hora y los audios. |
+| `servidor/piper/` | Contenedor de Piper que genera `audio/<id>.ogg` para cada texto (sin red). |
 | `ejemplos/` | Formato de `avisos.json` y `resumen.json`. |
 | `scripts/` | Montar el repositorio, compilar y flashear desde el CT 100. |
 
@@ -47,9 +49,9 @@ El historial separa el firmware oficial (primer commit) de los cambios
 - Activar o apagar todo (apagado = firmware de fábrica).
 - URL del servidor, cada cuántos minutos descargar, zona horaria, horario de
   los avisos por defecto.
-- Voz del asistente para avisos (sí) y para el resumen (no). Esa voz pasa por
-  la nube del asistente de fábrica: el resumen queda solo en pantalla hasta
-  tener voz local (Piper).
+- Voz local con Piper (sí). Si el audio aún no existe, voz del asistente para
+  los avisos (sí) y para el resumen (no): esa voz pasa por la nube del
+  asistente de fábrica.
 
 ## Compilar y flashear (en el CT 100)
 
