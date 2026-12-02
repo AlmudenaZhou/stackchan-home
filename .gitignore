@@ -1,0 +1,9 @@
+# Se generan al compilar o al descargar dependencias
+firmware/build/
+firmware/components/
+firmware/managed_components/
+firmware/xiaozhi-esp32/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/dependencies.lock.bak
+.DS_Store
