@@ -7,7 +7,9 @@
  *    del servidor de casa.
  *  - La hora la da el servidor (/hora); cada 20 s mira la hora local y dispara los avisos que tocan: tarjeta en
  *    la cara, sonido y, si está activado, voz del asistente.
- *  - Apoyar la mano en la cabeza 1,5-5 s muestra (y dice) el resumen del día.
+ *  - El resumen del día se pide por voz al asistente (herramienta MCP
+ *    self.robot.resumen_del_dia): se muestra y se lee en local; a la nube solo
+ *    va la petición, nunca el texto.
  *  - Si no hay avisos.json de hoy, usa avisos por defecto (levantarse una vez
  *    por hora dentro del horario de trabajo).
  *
@@ -28,6 +30,7 @@
 #include <mooncake_log.h>
 #include <ArduinoJson.h>
 #include <application.h>
+#include <mcp_server.h>
 
 #include <esp_http_client.h>
 #include <esp_timer.h>
@@ -386,6 +389,12 @@ static void mostrar_resumen()
         return;
     }
     mostrar("Resumen del día", texto, 0xDDE7F5, 0x1F2A44, 0);
+    // Si se pidió por voz, el asistente contesta primero («aquí lo tienes»):
+    // espera a que acabe (como mucho 15 s) para no hablar a la vez.
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    for (int i = 0; i < 30 && !hal_bridge::is_xiaozhi_idle(); ++i) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
     if (decir_local(texto)) return;
 #if CONFIG_STACKCHAN_HOME_VOZ_RESUMEN
     decir_por_asistente(texto);
@@ -480,7 +489,7 @@ static void tarea(void*)
 // marca casi siempre un «deslizamiento» al apoyar la mano (los tres sensores se
 // van tapando), así que no se tiene en cuenta; lo que separa la mano apoyada de
 // una caricia (más corta) o de un falso toque del sensor (muy corto) es la duración.
-static void on_head_gesture(HeadPetGesture g)
+[[maybe_unused]] static void on_head_gesture(HeadPetGesture g)
 {
     switch (g) {
         case HeadPetGesture::Press:
@@ -505,7 +514,23 @@ void start()
     iniciado = true;
 
     _mutex = xSemaphoreCreateMutex();
+#if CONFIG_STACKCHAN_HOME_RESUMEN_TOQUE
     GetHAL().onHeadPetGesture.connect(on_head_gesture);
+#endif
+
+    // Herramienta MCP: el asistente la llama cuando pides el resumen por voz.
+    // El texto del resumen NO se le devuelve: el robot lo muestra y lo lee en
+    // local, y a la nube solo vuelve una confirmación.
+    McpServer::GetInstance().AddTool(
+        "self.robot.resumen_del_dia",
+        "Muestra en la pantalla del robot y lee en voz alta el resumen del día del usuario (agenda, "
+        "reuniones, tareas). Úsala cuando el usuario pida su resumen, su agenda o qué tiene hoy. El "
+        "contenido es privado y no se te devuelve: no lo inventes ni lo resumas; contesta solo con una "
+        "frase muy corta, por ejemplo «Aquí lo tienes».",
+        std::vector<Property>{}, [](const PropertyList&) -> ReturnValue {
+            _pedir_resumen = true;
+            return std::string("Hecho: el robot ya lo está mostrando y leyendo. Responde solo «Aquí lo tienes».");
+        });
 
     // Pila en PSRAM, como las tareas del propio firmware; prioridad baja.
     xTaskCreatePinnedToCoreWithCaps(tarea, "home", 8 * 1024, nullptr, 2, nullptr, 1, MALLOC_CAP_SPIRAM);

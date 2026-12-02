@@ -4,7 +4,7 @@ Firmware del Stack-chan oficial de M5Stack (K151, CoreS3) con dos añadidos
 para casa, sin quitar nada de lo que trae de fábrica:
 
 - **Avisos de ejercicio** (estirar, levantarse, cinta) a la hora que diga `avisos.json`.
-- **Resumen del día**: apoyar la mano en la cabeza entre 1,5 y 5 segundos muestra y dice el texto de `resumen.json`.
+- **Resumen del día, a petición**: le pides al asistente «dime mi resumen» y el robot muestra y lee `resumen.json`. Va por una herramienta MCP (`self.robot.resumen_del_dia`) que se ejecuta en el robot: a la nube del asistente solo llega la petición, nunca el texto del resumen.
 - **Voz local con Piper** (`servidor/piper`): convierte en audio cada frase en la torre; el robot la descarga y la reproduce sin pasar por ninguna nube.
 
 Los dos ficheros, y la hora (`/hora`), los sirve un nginx en el servidor de casa
@@ -47,6 +47,7 @@ El historial separa el firmware oficial (primer commit) de los cambios
 ## Opciones (`idf.py menuconfig` → «stackchan-home»)
 
 - Activar o apagar todo (apagado = firmware de fábrica).
+- Pedir también el resumen apoyando la mano en la cabeza (apagado: el sensor da falsos toques).
 - URL del servidor, cada cuántos minutos descargar, zona horaria, horario de
   los avisos por defecto.
 - Voz local con Piper (sí). Si el audio aún no existe, voz del asistente para

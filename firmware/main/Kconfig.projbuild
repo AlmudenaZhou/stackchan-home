@@ -1070,6 +1070,13 @@ config STACKCHAN_HOME_JORNADA_FIN
     range 1 24
     depends on STACKCHAN_HOME_ENABLE
 
+config STACKCHAN_HOME_RESUMEN_TOQUE
+    bool "Pedir también el resumen apoyando la mano en la cabeza 1,5-5 s"
+    default n
+    depends on STACKCHAN_HOME_ENABLE
+    help
+        Apagado: el resumen solo se pide por voz al asistente.
+
 config STACKCHAN_HOME_VOZ_LOCAL
     bool "Voz local: reproducir el audio que genera Piper en la torre"
     default y
