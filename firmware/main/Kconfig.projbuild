@@ -1047,9 +1047,15 @@ config STACKCHAN_HOME_FETCH_MINUTES
     range 1 120
     depends on STACKCHAN_HOME_ENABLE
 
-config STACKCHAN_HOME_TZ
-    string "Zona horaria (formato POSIX; vacío = la del firmware)"
-    default "CET-1CEST,M3.5.0,M10.5.0/3"
+config STACKCHAN_HOME_UTC_OFFSET_MIN
+    int "Desfase con UTC en invierno, en minutos (Madrid: 60)"
+    default 60
+    range -720 840
+    depends on STACKCHAN_HOME_ENABLE
+
+config STACKCHAN_HOME_HORARIO_VERANO_UE
+    bool "Aplicar el horario de verano de la UE (+1 h de marzo a octubre)"
+    default y
     depends on STACKCHAN_HOME_ENABLE
 
 config STACKCHAN_HOME_JORNADA_INICIO

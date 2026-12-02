@@ -4,9 +4,9 @@ Firmware del Stack-chan oficial de M5Stack (K151, CoreS3) con dos añadidos
 para casa, sin quitar nada de lo que trae de fábrica:
 
 - **Avisos de ejercicio** (estirar, levantarse, cinta) a la hora que diga `avisos.json`.
-- **Resumen del día**: un toque corto en la cabeza muestra el texto de `resumen.json`.
+- **Resumen del día**: dejar la mano quieta en la cabeza 1-4 segundos muestra el texto de `resumen.json`.
 
-Los dos ficheros los sirve un nginx en el servidor de casa
+Los dos ficheros, y la hora (`/hora`), los sirve un nginx en el servidor de casa
 (`http://192.168.1.47:8090`), solo en la red local.
 
 ## Estructura

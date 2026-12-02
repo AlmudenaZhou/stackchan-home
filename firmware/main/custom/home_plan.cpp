@@ -5,9 +5,9 @@
  *  - Una tarea de FreeRTOS propia (no bloquea la del avatar) descarga cada
  *    CONFIG_STACKCHAN_HOME_FETCH_MINUTES minutos avisos.json y resumen.json
  *    del servidor de casa.
- *  - Cada 20 s mira la hora local y dispara los avisos que tocan: tarjeta en
+ *  - La hora la da el servidor (/hora); cada 20 s mira la hora local y dispara los avisos que tocan: tarjeta en
  *    la cara, sonido y, si está activado, voz del asistente.
- *  - Un toque corto en la cabeza (sin deslizar) muestra el resumen del día.
+ *  - Mantener la mano quieta en la cabeza 1-4 s muestra el resumen del día.
  *  - Si no hay avisos.json de hoy, usa avisos por defecto (levantarse una vez
  *    por hora dentro del horario de trabajo).
  *
@@ -30,12 +30,14 @@
 #include <application.h>
 
 #include <esp_http_client.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <string>
 #include <vector>
@@ -69,6 +71,13 @@ struct Estado {
 static Estado _estado;
 static SemaphoreHandle_t _mutex = nullptr;
 static std::atomic<bool> _pedir_resumen{false};
+
+// Hora propia: la da el servidor de casa (/hora) y se cuenta con el temporizador
+// monotónico del chip. El reloj del sistema no sirve: el firmware de fábrica lo
+// mueve (le suma el desfase horario de su servidor al arrancar el asistente y
+// luego lo corrige por SNTP), y con eso las fechas salían de otro día.
+static std::atomic<int64_t> _utc_base{0};      // segundos UTC en el momento de la base
+static std::atomic<int64_t> _mono_base_us{0};  // esp_timer_get_time() en ese momento
 static uint32_t _press_tick  = 0;
 static bool _hubo_deslizar   = false;
 
@@ -78,14 +87,57 @@ static bool _hubo_deslizar   = false;
 
 static bool hora_valida()
 {
-    return time(nullptr) > 1735689600;  // posterior a 2025-01-01: el reloj ya está en hora
+    return _utc_base.load() > 1735689600;  // ya tenemos hora del servidor (posterior a 2025)
+}
+
+static int64_t ahora_utc()
+{
+    return _utc_base.load() + (esp_timer_get_time() - _mono_base_us.load()) / 1000000;
+}
+
+// Días desde 1970-01-01 para una fecha civil (algoritmo de H. Hinnant).
+static int64_t dias_desde_civil(int y, unsigned m, unsigned d)
+{
+    y -= m <= 2;
+    const int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = static_cast<unsigned>(y - era * 400);
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + static_cast<int64_t>(doe) - 719468;
+}
+
+// Desfase con UTC en segundos. Hora de Europa central: +1, y +2 entre el último
+// domingo de marzo y el último de octubre (cambio a la 01:00 UTC).
+static int64_t desfase(int64_t utc)
+{
+    int64_t off = CONFIG_STACKCHAN_HOME_UTC_OFFSET_MIN * 60;
+#if CONFIG_STACKCHAN_HOME_HORARIO_VERANO_UE
+    time_t t = static_cast<time_t>(utc);
+    struct tm g;
+    gmtime_r(&t, &g);
+    int y              = g.tm_year + 1900;
+    int dmarzo         = 31 - ((5 * y / 4 + 4) % 7);
+    int doctubre       = 31 - ((5 * y / 4 + 1) % 7);
+    int64_t inicio     = dias_desde_civil(y, 3, dmarzo) * 86400 + 3600;
+    int64_t fin        = dias_desde_civil(y, 10, doctubre) * 86400 + 3600;
+    if (utc >= inicio && utc < fin) off += 3600;
+#endif
+    return off;
+}
+
+// Hora local desglosada, sin usar la zona horaria global del firmware.
+static struct tm ahora_local()
+{
+    int64_t utc = ahora_utc();
+    time_t t    = static_cast<time_t>(utc + desfase(utc));
+    struct tm l;
+    gmtime_r(&t, &l);
+    return l;
 }
 
 static std::string hoy()
 {
-    time_t now = time(nullptr);
-    struct tm t;
-    localtime_r(&now, &t);
+    struct tm t = ahora_local();
     char buf[16];
     strftime(buf, sizeof(buf), "%Y-%m-%d", &t);
     return buf;
@@ -93,9 +145,7 @@ static std::string hoy()
 
 static int minuto_actual()
 {
-    time_t now = time(nullptr);
-    struct tm t;
-    localtime_r(&now, &t);
+    struct tm t = ahora_local();
     return t.tm_hour * 60 + t.tm_min;
 }
 
@@ -150,6 +200,25 @@ static bool http_get(const std::string& url, std::string& out)
 /* -------------------------------------------------------------------------- */
 /*                                  Descargas                                 */
 /* -------------------------------------------------------------------------- */
+
+// Pide la hora al servidor de casa (nginx devuelve $msec: segundos UTC con
+// decimales) y la toma como base. Se repite en cada descarga.
+static void sincronizar_hora()
+{
+    std::string body;
+    int64_t antes = esp_timer_get_time();
+    if (!http_get(std::string(CONFIG_STACKCHAN_HOME_BASE_URL) + "/hora", body)) return;
+    int64_t despues = esp_timer_get_time();
+    double seg      = strtod(body.c_str(), nullptr);
+    if (seg < 1735689600.0) {
+        mclog::tagWarn(_tag, "hora del servidor no válida: {}", body);
+        return;
+    }
+    _utc_base     = static_cast<int64_t>(seg);
+    _mono_base_us = antes + (despues - antes) / 2;
+    mclog::tagInfo(_tag, "hora del servidor: {} (hoy {} {:02}:{:02})", _utc_base.load(), hoy(),
+                   minuto_actual() / 60, minuto_actual() % 60);
+}
 
 static void cargar_avisos(const std::string& dia)
 {
@@ -218,9 +287,7 @@ static void cargar_resumen(const std::string& dia)
 
 static bool es_laborable()
 {
-    time_t now = time(nullptr);
-    struct tm t;
-    localtime_r(&now, &t);
+    struct tm t = ahora_local();
     return t.tm_wday >= 1 && t.tm_wday <= 5;  // lunes a viernes
 }
 
@@ -338,10 +405,22 @@ static void tarea(void*)
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(1000));
 
-        if (!hal_bridge::is_xiaozhi_ready() || !hora_valida()) continue;
+        if (!hal_bridge::is_xiaozhi_ready()) continue;
 
         uint32_t ahora_ms = GetHAL().millis();
+        if (!hora_valida()) {
+            // Sin hora todavía: reintenta cada 30 s.
+            static uint32_t ultimo_intento = 0;
+            if (ultimo_intento == 0 || ahora_ms - ultimo_intento > 30 * 1000) {
+                ultimo_intento = ahora_ms;
+                sincronizar_hora();
+            }
+            if (!hora_valida()) continue;
+            primera = true;
+        }
+
         if (primera || ahora_ms - ultima_descarga > CONFIG_STACKCHAN_HOME_FETCH_MINUTES * 60u * 1000u) {
+            sincronizar_hora();
             std::string dia = hoy();
             cargar_avisos(dia);
             cargar_resumen(dia);
@@ -350,7 +429,12 @@ static void tarea(void*)
         }
 
         if (_pedir_resumen.exchange(false)) {
-            mostrar_resumen();
+            // Como mucho un resumen cada 30 s, por si el sensor da falsos toques.
+            static uint32_t ultimo_resumen = 0;
+            if (ultimo_resumen == 0 || ahora_ms - ultimo_resumen > 30 * 1000) {
+                ultimo_resumen = ahora_ms;
+                mostrar_resumen();
+            }
         }
 
         static uint32_t ultima_revision = 0;
@@ -361,8 +445,9 @@ static void tarea(void*)
     }
 }
 
-// Toque corto en la cabeza (pulsar y soltar en menos de 0,7 s sin deslizar)
-// = pedir el resumen. Las caricias (deslizar) siguen siendo del firmware.
+// Mantener la mano quieta sobre la cabeza entre 1 y 4 s (sin deslizar) = pedir
+// el resumen. Un toque corto se disparaba sin querer al coger el robot; las
+// caricias (deslizar) siguen siendo del firmware.
 static void on_head_gesture(HeadPetGesture g)
 {
     switch (g) {
@@ -375,7 +460,8 @@ static void on_head_gesture(HeadPetGesture g)
             _hubo_deslizar = true;
             break;
         case HeadPetGesture::Release:
-            if (!_hubo_deslizar && GetHAL().millis() - _press_tick < 700) {
+            if (!_hubo_deslizar && GetHAL().millis() - _press_tick >= 1000 &&
+                GetHAL().millis() - _press_tick <= 4000) {
                 _pedir_resumen = true;
             }
             break;
@@ -389,11 +475,6 @@ void start()
     static bool iniciado = false;
     if (iniciado) return;
     iniciado = true;
-
-    if (sizeof(CONFIG_STACKCHAN_HOME_TZ) > 1) {
-        setenv("TZ", CONFIG_STACKCHAN_HOME_TZ, 1);
-        tzset();
-    }
 
     _mutex = xSemaphoreCreateMutex();
     GetHAL().onHeadPetGesture.connect(on_head_gesture);
