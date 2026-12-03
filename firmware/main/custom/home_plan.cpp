@@ -27,6 +27,8 @@
 #if CONFIG_STACKCHAN_HOME_ENABLE
 
 #include "home_views.hpp"
+#include "servidor_ia.h"
+#include <esp_system.h>
 #include <hal/hal.h>
 #include <hal/board/hal_bridge.h>
 #include <stackchan/stackchan.h>
@@ -587,6 +589,30 @@ static void atender_now(const MensajeNow& m)
     } else if (std::strcmp(t, "VOZ") == 0) {
         _silencio_fin_us = 0;
         mclog::tagInfo(_tag, "silencio manual quitado (Cardputer)");
+    } else if (std::strncmp(t, "IDI", 3) == 0 && (t[3] == '\0' || t[3] == ' ')) {
+        // "SCH1 IDI": pregunta el idioma; "SCH1 IDI es|en": lo cambia y reinicia para
+        // conectar con el xiaozhi de ese idioma. En la nube no hay idioma que elegir.
+        std::string pedido = t[3] == ' ' ? std::string(t + 4) : std::string();
+        std::string actual = stackchan_home::idioma_servidor();
+        std::string r;
+        bool reiniciar = false;
+        if (actual.empty()) {
+            r = "SCH1 ERR IDI NUBE";
+        } else if (pedido.empty() || pedido == actual) {
+            r = "SCH1 OK IDI " + actual;
+        } else if ((pedido == "es" || pedido == "en") && stackchan_home::usar_idioma(pedido)) {
+            r         = "SCH1 OK IDI " + pedido;
+            reiniciar = true;
+        } else {
+            r = "SCH1 ERR IDI";
+        }
+        esp_now_send(_mac_cardputer, reinterpret_cast<const uint8_t*>(r.data()), r.size());
+        if (reiniciar) {
+            mclog::tagInfo(_tag, "idioma {} (Cardputer): reinicio para conectar con su servidor", pedido);
+            vTaskDelay(pdMS_TO_TICKS(500));
+            esp_restart();
+        }
+        return;
     } else if (std::strcmp(t, "EST") != 0) {
         return;
     }

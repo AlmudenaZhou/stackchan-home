@@ -50,7 +50,8 @@ bool servidor_local_activo()
     size_t len    = sizeof(url);
     esp_err_t err = nvs_get_str(h, "ota_url", url, &len);
     nvs_close(h);
-    return err == ESP_OK && std::strcmp(url, CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL) == 0;
+    return err == ESP_OK && (std::strcmp(url, CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL) == 0 ||
+                             std::strcmp(url, CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL_EN) == 0);
 }
 
 bool usar_servidor_local(bool local)
@@ -82,6 +83,42 @@ bool usar_servidor_local(bool local)
         borrar_espacio_nvs("mqtt");
     }
     mclog::tagInfo(_tag, "servidor elegido: {}", local ? CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL : "nube (CONFIG_OTA_URL)");
+    return true;
+}
+
+std::string idioma_servidor()
+{
+    nvs_handle_t h;
+    if (nvs_open("wifi", NVS_READONLY, &h) != ESP_OK) {
+        return "";
+    }
+    char url[160] = {};
+    size_t len    = sizeof(url);
+    esp_err_t err = nvs_get_str(h, "ota_url", url, &len);
+    nvs_close(h);
+    if (err != ESP_OK) return "";
+    if (std::strcmp(url, CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL_EN) == 0) return "en";
+    if (std::strcmp(url, CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL) == 0) return "es";
+    return "";
+}
+
+bool usar_idioma(const std::string& idioma)
+{
+    if (idioma_servidor().empty()) return false;  // el idioma solo existe con el servidor de casa
+    const char* url = idioma == "en" ? CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL_EN
+                                     : CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open("wifi", NVS_READWRITE, &h);
+    if (err != ESP_OK) return false;
+    err = nvs_set_str(h, "ota_url", url);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err != ESP_OK) {
+        mclog::tagError(_tag, "no se pudo guardar ota_url del idioma: {}", (int)err);
+        return false;
+    }
+    borrar_espacio_nvs("websocket");  // que la OTA del otro servidor dé su WebSocket
+    mclog::tagInfo(_tag, "idioma {}: {}", idioma, url);
     return true;
 }
 

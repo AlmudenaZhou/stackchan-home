@@ -1102,6 +1102,13 @@ config STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL
         Se usa cuando en el robot está activado Ajustes -> AI.Agent -> Servidor.
         Apagado: la nube de xiaozhi (CONFIG_OTA_URL). La barra final es obligatoria.
 
+config STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL_EN
+    string "OTA del servidor de casa en inglés"
+    default "http://192.168.1.12:8013/xiaozhi/ota/"
+    help
+        Segundo xiaozhi de la VM 102, configurado en inglés. La Cardputer cambia
+        entre este y el español con "SCH1 IDI es|en" (ESP-NOW).
+
 config STACKCHAN_HOME_SILENCIO_ESPNOW
     bool "Escuchar la tecla de silencio de la Cardputer (ESP-NOW, protocolo SCH1)"
     default y

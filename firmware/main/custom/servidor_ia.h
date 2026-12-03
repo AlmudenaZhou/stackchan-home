@@ -6,11 +6,19 @@
 #include "../apps/app_setup/workers/workers.h"
 #include <memory>
 
+#include <string>
+
 namespace stackchan_home {
 // true si el robot está configurado para usar el servidor de casa.
 bool servidor_local_activo();
 // Guarda la elección en la NVS. Hace falta reiniciar para que se use.
 bool usar_servidor_local(bool local);
+
+// Idioma del servidor de casa según ota_url: "es", "en" o "" (nube u otra URL).
+std::string idioma_servidor();
+
+// Apunta ota_url al servidor de casa de ese idioma ("es" o "en"). false si el robot usa la nube.
+bool usar_idioma(const std::string& idioma);
 }  // namespace stackchan_home
 
 class ServidorIaWorker : public setup_workers::WorkerBase {
