@@ -62,3 +62,11 @@ empieza por qwen3 (mismo modelo, sin ocupar disco):
 
 y model_name: stackchan-llm en la configuracion. Para deshacerlo: volver a
 qwen3:4b-instruct en model_name y docker exec ollama ollama rm stackchan-llm.
+
+## Colchon de audio con MQTT + UDP
+
+Con WebSocket se uso PRE_BUFFER_COUNT = 8 (480 ms). Con MQTT + UDP, esa rafaga de
+8 paquetes llega de golpe y el robot, sin RAM interna, tira parte: el registro del
+robot mostraba 36 de ~110 paquetes perdidos ("wrong sequence"). Desde el 3 de
+diciembre, 21:40, el parche deja PRE_BUFFER_COUNT = 2 (el valor de serie) y la voz
+se oye bien. Si se vuelve a WebSocket, valorar subirlo otra vez.
