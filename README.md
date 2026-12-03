@@ -17,6 +17,8 @@ Los dos ficheros, y la hora (`/hora`), los sirve un nginx en el servidor de casa
 | `firmware/` | Firmware oficial (`m5stack/StackChan`, commit `28b9f0c`) + cambios. Lo nuevo está en `firmware/main/custom/`. |
 | `servidor/nginx/` | `compose.yaml` y configuración del nginx que sirve los JSON, la hora y los audios. |
 | `servidor/piper/` | Contenedor de Piper que genera `audio/<id>.ogg` para cada texto (sin red). |
+| `servidor/xiaozhi/` | Copia sin claves del servidor de voz de la VM 102: configuración en español e inglés, plantillas, parches, generador del inglés y compose. Ver su `LEEME.md`. |
+| `servidor/mqtt-gateway/` | Configuración de las dos pasarelas MQTT + UDP (español 1883/8884, inglés 1884/8885). |
 | `ejemplos/` | Formato de `avisos.json` y `resumen.json`. |
 | `scripts/` | Montar el repositorio, compilar y flashear desde el CT 100. |
 
@@ -110,3 +112,10 @@ Para reuniones: el aviso sale en la cara (tarjeta) pero sin sonido ni voz. Tres 
 Mientras hay silencio (por franja o por tecla), la cara lleva una etiqueta "Silencio" arriba a la derecha.
 
 **Corte de textos por caracteres:** el robot (`recortar_caracteres`, `kMaxCaracteresAviso` = 300 y `kMaxCaracteresResumen` = 2000) y Piper (`MAX_CARACTERES_AVISO` y `MAX_CARACTERES_RESUMEN` en `voz.py`) cortan igual, por caracteres y no por bytes, para que el FNV-1a del texto, y por tanto el nombre del audio, coincida. Si se cambia uno, hay que cambiar el otro.
+
+## Idioma y conexión con el servidor de casa (desde el 3-12-2026)
+
+- **Idioma (español / inglés):** tecla I de la Cardputer (`homelab-monitor`), mensaje ESP-NOW `SCH1 IDI es|en` (respuestas `SCH1 OK IDI xx`, `SCH1 ERR IDI NUBE`, `SCH1 ERR IDI`). El robot cambia `ota_url` en la NVS al xiaozhi de ese idioma (español `:8003`, inglés `:8013`, `CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL_EN`), borra `websocket` y se reinicia. El idioma se guarda (sigue al apagar). La NVS se toca desde la tarea principal (`Application::Schedule`), nunca desde la tarea de ESP-NOW, que tiene la pila en la PSRAM: tocar la flash desde ahí cuelga el robot.
+- **MQTT + UDP en vez de WebSocket:** cada xiaozhi tiene su pasarela (ver `servidor/xiaozhi/LEEME.md`). La OTA devuelve `mqtt` y el robot manda la voz por UDP, como con la nube. Con WebSocket (TCP) el robot se quedaba sin RAM interna con una WiFi regular (`EspTcp: Send failed: errno=11`): voz a trozos y, arrancando directo al asistente, sin micrófono.
+- **WiFi** (`firmware/sdkconfig.defaults`): sin ahorro de energía, buffers de envío **dinámicos** (`CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER=y`; con los estáticos que dejó la prueba de `SPIRAM_TRY_ALLOCATE_WIFI_LWIP` el robot se colgaba al buscar la WiFi) y 16 buffers dinámicos de recepción con ventana BA de 6.
+- **Ojo con `sdkconfig`:** no está en git. Al cambiar opciones de `sdkconfig.defaults`, comprobar después con `grep` en `build/config/sdkconfig.h` que han entrado; y al deshacer una prueba, revisar también las opciones que dependían de ella.

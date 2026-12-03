@@ -1,0 +1,30 @@
+--- xiaozhi/parches/asr_openai.orig.py	2026-12-03 13:28:12.069524458 +0100
++++ xiaozhi/parches/asr_openai.py	2026-12-03 14:17:38.914755374 +0100
+@@ -15,7 +15,8 @@
+         self.interface_type = InterfaceType.NON_STREAM
+         self.api_key = config.get("api_key")
+         self.api_url = config.get("base_url")
+-        self.model = config.get("model_name")        
++        self.model = config.get("model_name"); self.language = config.get("language")  # parche homelab
++        self.guardar_wav = config.get("guardar_wav")  # parche homelab: pruebas STT
+         self.output_dir = config.get("output_dir")
+         self.delete_audio_file = delete_audio_file
+ 
+@@ -32,13 +33,16 @@
+             file_path = artifacts.file_path
+                 
+             logger.bind(tag=TAG).info(f"file path: {file_path}")
++            if self.guardar_wav:  # parche homelab: copia del WAV para pruebas de STT
++                import shutil; os.makedirs("tmp/prueba-stt", exist_ok=True); shutil.copy(file_path, "tmp/prueba-stt/" + time.strftime("%H%M%S") + ".wav")
+             headers = {
+                 "Authorization": f"Bearer {self.api_key}",
+             }
+             
+             # 使用data参数传递模型名称
+             data = {
+-                "model": self.model
++                "model": self.model,
++            **({"language": self.language} if self.language else {}),
+             }
+ 
+ 

@@ -1,0 +1,2 @@
+xinnan-tech/xiaozhi-mqtt-gateway commit a6562e7cd31f962c4b0db05dabaaeedbf5566cd1 (clonado el 3-12-2026)
+node 20.20.2 (node:20-alpine@sha256:fb4cd12c...)

@@ -1,0 +1,82 @@
+# GENERADO por /opt/ia/xiaozhi/idiomas/generar-en.py desde el espanol: no editar a mano.
+server:
+  ip: 0.0.0.0
+  port: 8000
+  http_port: 8003
+  websocket: ws://192.168.1.12:8010/xiaozhi/v1/
+  vision_explain: http://192.168.1.12:8013/mcp/vision/explain
+  timezone_offset: 1
+  mqtt_gateway: 192.168.1.12:1884
+  mqtt_signature_key: "<CAMBIAR>"
+  udp_gateway: 192.168.1.12:8885
+  auth:
+    enabled: true
+    allowed_devices:
+    - 80:45:6b:4d:3a:38
+    - 80:45:6B:4D:3A:38
+log:
+  log_level: INFO
+prompt: 'You are Stack-chan, a small, curious and friendly desk robot that lives in a home in Madrid.
+
+  Answer in one to three sentences, short and natural, like in a conversation. Do not use emojis, lists, asterisks or formatting: everything you write is read aloud.
+
+  If you do not know something or would need the internet to know it, say so simply. Do not make up facts.
+
+  '
+exit_commands:
+- bye
+- goodbye
+wakeup_words:
+- hi stack-chan
+- hey stack-chan
+selected_module:
+  VAD: SileroVAD
+  ASR: OpenaiASR
+  LLM: OllamaLLM
+  TTS: OpenAITTS
+  Memory: nomem
+  Intent: function_call
+Intent:
+  function_call:
+    type: function_call
+    functions: []
+ASR:
+  OpenaiASR:
+    type: openai
+    api_key: "<CAMBIAR>"
+    base_url: http://speaches:8000/v1/audio/transcriptions
+    model_name: deepdml/faster-whisper-large-v3-turbo-ct2
+    language: en
+    guardar_wav: false
+    output_dir: tmp/
+LLM:
+  OllamaLLM:
+    type: ollama
+    model_name: qwen3:4b-instruct
+    base_url: http://ollama:11434
+TTS:
+  OpenAITTS:
+    type: openai
+    api_key: "<CAMBIAR>"
+    api_url: http://speaches:8000/v1/audio/speech
+    model: speaches-ai/piper-en_US-lessac-medium
+    voice: lessac
+    language: English
+    speed: 1
+    format: mp3
+    output_dir: tmp/
+prompt_template: data/plantilla-en.txt
+system_error_response: Sorry, I cannot answer right now. Please try again in a moment.
+end_prompt:
+  enable: true
+  prompt: 'Say goodbye to the user with one short, warm sentence, in the language of the conversation, without questions.
+
+    '
+close_connection_no_voice_time: 20
+VAD:
+  SileroVAD:
+    min_silence_duration_ms: 700
+Memory:
+  mem_local_short:
+    type: mem_local_short
+    llm: OllamaLLM

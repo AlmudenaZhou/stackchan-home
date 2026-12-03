@@ -1,0 +1,93 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - OLLAMA_KEEP_ALIVE=24h
+      - OLLAMA_CONTEXT_LENGTH=4096
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
+    volumes:
+      - /opt/ia/ollama:/root/.ollama
+      - /opt/ia/nv/ollama:/root/.nv
+    ports:
+      - "11434:11434"
+  speaches:
+    image: ghcr.io/speaches-ai/speaches:latest-cuda
+    container_name: speaches
+    restart: unless-stopped
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - WHISPER__COMPUTE_TYPE=int8_float16
+      - WHISPER__TTL=-1
+    volumes:
+      - /opt/ia/hf:/home/ubuntu/.cache/huggingface/hub
+      - /opt/ia/nv/speaches:/home/ubuntu/.nv
+    ports:
+      - "127.0.0.1:8001:8000"
+  xiaozhi:
+    image: ghcr.io/xinnan-tech/xiaozhi-esp32-server:server_latest
+    container_name: xiaozhi
+    restart: unless-stopped
+    depends_on:
+      - ollama
+      - speaches
+    environment:
+      - TZ=Europe/Madrid
+    volumes:
+      - /opt/ia/xiaozhi/data:/opt/xiaozhi-esp32-server/data
+      - /opt/ia/xiaozhi/tmp:/opt/xiaozhi-esp32-server/tmp
+      - /opt/ia/xiaozhi/parches/asr_openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py:ro
+      - /opt/ia/xiaozhi/parches/sendAudioHandle.py:/opt/xiaozhi-esp32-server/core/handle/sendAudioHandle.py:ro
+    ports:
+      - "8000:8000"
+      - "8003:8003"
+  xiaozhi-en:
+    image: ghcr.io/xinnan-tech/xiaozhi-esp32-server:server_latest
+    container_name: xiaozhi-en
+    restart: unless-stopped
+    depends_on:
+      - ollama
+      - speaches
+    environment:
+      - TZ=Europe/Madrid
+    volumes:
+      - /opt/ia/xiaozhi-en/data:/opt/xiaozhi-esp32-server/data
+      - /opt/ia/xiaozhi-en/tmp:/opt/xiaozhi-esp32-server/tmp
+      - /opt/ia/xiaozhi/parches/asr_openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py:ro
+      - /opt/ia/xiaozhi/parches/sendAudioHandle.py:/opt/xiaozhi-esp32-server/core/handle/sendAudioHandle.py:ro
+    ports:
+      - "8010:8000"
+      - "8013:8003"
+
+  mqtt-gateway:
+    image: node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293  # node 20.20.2, fijada el 3-12-2026
+    container_name: mqtt-gateway
+    working_dir: /app
+    command: node app.js
+    volumes:
+      - /opt/ia/mqtt-gateway:/app
+    ports:
+      - "1883:1883"
+      - "8884:8884/udp"
+    depends_on:
+      - xiaozhi
+    restart: unless-stopped
+
+  mqtt-gateway-en:
+    image: node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293  # node 20.20.2, fijada el 3-12-2026
+    container_name: mqtt-gateway-en
+    working_dir: /app
+    command: node app.js
+    volumes:
+      - /opt/ia/mqtt-gateway-en:/app
+    ports:
+      - "1884:1884"
+      - "8885:8885/udp"
+    depends_on:
+      - xiaozhi-en
+    restart: unless-stopped
