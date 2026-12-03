@@ -29,6 +29,7 @@
 #include "home_views.hpp"
 #include "servidor_ia.h"
 #include <esp_system.h>
+#include <atomic>
 #include <hal/hal.h>
 #include <hal/board/hal_bridge.h>
 #include <stackchan/stackchan.h>
@@ -576,6 +577,12 @@ static void al_recibir_now(const esp_now_recv_info_t* info, const uint8_t* data,
     xQueueSend(_cola_now, &m, 0);
 }
 
+// Idioma del servidor de casa, leído de la NVS en la tarea principal de xiaozhi:
+// la tarea de ESP-NOW tiene la pila en la PSRAM y no puede tocar la flash (se cuelga).
+// 0 = aún no se sabe, 1 = es, 2 = en, 3 = nube.
+static std::atomic<int> _idioma{0};
+static int codigo_idioma(const std::string& i) { return i == "es" ? 1 : i == "en" ? 2 : 3; }
+
 static void atender_now(const MensajeNow& m)
 {
     const char* t = m.txt;
@@ -593,25 +600,30 @@ static void atender_now(const MensajeNow& m)
         // "SCH1 IDI": pregunta el idioma; "SCH1 IDI es|en": lo cambia y reinicia para
         // conectar con el xiaozhi de ese idioma. En la nube no hay idioma que elegir.
         std::string pedido = t[3] == ' ' ? std::string(t + 4) : std::string();
-        std::string actual = stackchan_home::idioma_servidor();
+        const int actual  = _idioma.load();
+        const char* nombre = actual == 1 ? "es" : "en";
         std::string r;
-        bool reiniciar = false;
-        if (actual.empty()) {
+        if (actual == 0) {
+            r = "SCH1 ERR IDI";  // todavía no se ha leído
+        } else if (actual == 3) {
             r = "SCH1 ERR IDI NUBE";
-        } else if (pedido.empty() || pedido == actual) {
-            r = "SCH1 OK IDI " + actual;
-        } else if ((pedido == "es" || pedido == "en") && stackchan_home::usar_idioma(pedido)) {
-            r         = "SCH1 OK IDI " + pedido;
-            reiniciar = true;
+        } else if (pedido.empty() || pedido == nombre) {
+            r = std::string("SCH1 OK IDI ") + nombre;
+        } else if (pedido == "es" || pedido == "en") {
+            r = "SCH1 OK IDI " + pedido;
+            // Guardar y reiniciar en la tarea principal (pila en RAM interna).
+            Application::GetInstance().Schedule([pedido]() {
+                if (stackchan_home::usar_idioma(pedido)) {
+                    mclog::tagInfo(_tag, "idioma {} (Cardputer): reinicio para conectar con su servidor", pedido);
+                    vTaskDelay(pdMS_TO_TICKS(300));
+                    esp_restart();
+                }
+                mclog::tagError(_tag, "no se pudo cambiar el idioma a {}", pedido);
+            });
         } else {
             r = "SCH1 ERR IDI";
         }
         esp_now_send(_mac_cardputer, reinterpret_cast<const uint8_t*>(r.data()), r.size());
-        if (reiniciar) {
-            mclog::tagInfo(_tag, "idioma {} (Cardputer): reinicio para conectar con su servidor", pedido);
-            vTaskDelay(pdMS_TO_TICKS(500));
-            esp_restart();
-        }
         return;
     } else if (std::strcmp(t, "EST") != 0) {
         return;
@@ -661,6 +673,7 @@ static void iniciar_espnow()
     uint8_t mia[6] = {0};
     esp_wifi_get_mac(WIFI_IF_STA, mia);
     mclog::tagInfo(_tag, "ESP-NOW: RAM interna libre {} -> {} bytes", libre_antes, heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    Application::GetInstance().Schedule([]() { _idioma = codigo_idioma(stackchan_home::idioma_servidor()); });
     mclog::tagInfo(_tag, "ESP-NOW escuchando (SCH1); MAC del robot {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", mia[0], mia[1],
                    mia[2], mia[3], mia[4], mia[5]);
 }
