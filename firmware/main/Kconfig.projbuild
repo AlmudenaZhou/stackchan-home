@@ -1118,4 +1118,13 @@ config STACKCHAN_HOME_CARDPUTER_MAC
         Formato AA:BB:CC:DD:EE:FF; la enseña homelab-monitor al arrancar.
         Vacía: el robot no escucha ESP-NOW.
 
+config STACKCHAN_HOME_WIFI_SIN_AHORRO
+    bool "WiFi siempre sin ahorro de energía"
+    default y
+    help
+        Mantiene la radio WiFi despierta también en reposo (WIFI_PS_NONE).
+        Con el ahorro (WIFI_PS_MAX_MODEM) el robot perdía del 20 al 100 % de
+        los paquetes con el router de casa: voz entrecortada y frases perdidas.
+        Gasta algo más de energía; el robot está enchufado.
+
 endmenu

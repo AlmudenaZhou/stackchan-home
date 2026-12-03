@@ -735,7 +735,11 @@ public:
         if (level != PowerSaveLevel::LOW_POWER) {
             power_save_timer_->WakeUp();
         }
+#if CONFIG_STACKCHAN_HOME_WIFI_SIN_AHORRO
+        WifiBoard::SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);  // homelab: el ahorro perdía paquetes
+#else
         WifiBoard::SetPowerSaveLevel(level);
+#endif
     }
 
     virtual Backlight* GetBacklight() override
