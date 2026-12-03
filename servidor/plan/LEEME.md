@@ -1,0 +1,58 @@
+# stackchan-plan
+
+Genera `/mnt/datos/stackchan/avisos.json` cada 10 minutos a partir de dos calendarios ICS. El robot lo lee como siempre (nginx, puerto 8090) y Piper pone la voz.
+
+## Qué hace
+
+- **Calendario de trabajo** (Outlook, publicado con «Can view when I'm busy»): sus franjas ocupadas son reuniones. Durante ellas no hay avisos y van a `silencio`.
+- **Calendario personal** (opcional; mejor uno dedicado, por ejemplo «Mesa»): cada evento es un rato en la mesa con proyectos personales. Durante esos ratos también hay avisos, cualquier día y a cualquier hora.
+- **Días laborables en casa** (lunes, jueves y viernes): avisos de 8:00 a 18:00. Fuera de esa franja, solo durante los eventos de «Mesa».
+- **Martes, miércoles y fines de semana:** solo durante los eventos del calendario personal. Si no hay, `"avisos": []` y el robot no dice nada.
+- **Ausencia de todo el día** en el calendario de trabajo (vacaciones): como un día de oficina.
+- **`dias.json`** (opcional, en la carpeta compartida `stackchan`): `{"casa": ["2026-12-09"], "oficina": ["2026-12-11"]}` cambia un día concreto.
+
+Reglas: set suave 5 minutos antes de una reunión (si no te has movido en los últimos 20); mini set al terminarla (o levantarse si la siguiente está muy cerca); tras 50 minutos sin moverte, cinta (10–15 minutos, si hay 25 libres) o mini set, alternando. Los sets están en `sets.json`. Los textos salen iguales en cada pasada del mismo día, así que Piper no repite trabajo.
+
+## Cuando algo falla
+
+- Si no se puede descargar un calendario, usa la última copia buena (hasta 14 días). Las reuniones recurrentes siguen saliendo bien.
+- Un día en casa sin calendario de trabajo (sin enlace ni copia) **no escribe nada**: el robot sigue con lo que tenga.
+- Si alguien sube a mano un `avisos.json` con la fecha de hoy, el script no lo toca hasta el día siguiente. Para devolverle el control: borrar ese `avisos.json`.
+- Si el servidor está apagado, el robot usa sus avisos de serie (a las :55).
+
+## Ficheros
+
+| Dónde | Qué |
+|---|---|
+| `stackchan-home/servidor/plan/` | Este código (`plan.py`, `sets.json`, `Dockerfile`, `compose.yaml`, `prueba/`) |
+| `/root/stackchan-plan/ics_trabajo`, `ics_personal` (CT 100) | Los enlaces de los calendarios. Secretos: dueño 1002, permisos 400, carpeta 700. **Nunca en el repositorio ni en la carpeta compartida.** |
+| `/mnt/datos/stackchan-plan/estado/` | Copias de los calendarios y `estado.json` (permisos 700) |
+| `/mnt/datos/stackchan/avisos.json` | El resultado |
+
+## Comandos (CT 100, en esta carpeta)
+
+```
+docker compose run --rm plan python3 /app/plan.py --prueba                       # plan de hoy, sin escribir
+docker compose run --rm plan python3 /app/plan.py --prueba --fecha 2026-12-04    # otro día
+docker compose run --rm plan python3 /app/plan.py --prueba --fecha 2026-12-04 --ics-trabajo /app/prueba/outlook.ics --ics-personal /app/prueba/personal.ics
+docker compose up -d --build        # arrancar o aplicar cambios
+docker logs stackchan-plan          # registro (nunca enseña los enlaces)
+```
+
+Cambiar un enlace (no queda en el historial):
+
+```
+read -rsp 'Enlace: ' U; echo; printf '%s\n' "$U" > /root/stackchan-plan/ics_trabajo; unset U
+```
+
+El contenedor relee los enlaces en cada pasada: no hace falta reiniciarlo.
+
+## Deshacer
+
+```
+cd /mnt/datos/stackchan-fw/stackchan-home/servidor/plan && docker compose down && docker rmi stackchan-plan:local
+cp -p /root/stackchan-plan/avisos.json.antes /mnt/datos/stackchan/avisos.json   # si había copia
+rm -r /root/stackchan-plan /mnt/datos/stackchan-plan
+```
+
+Y despublicar los calendarios (Outlook web: Settings → Calendar → Shared calendars → Unpublish; Google: Reset en la dirección secreta).

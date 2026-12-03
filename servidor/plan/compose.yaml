@@ -1,0 +1,30 @@
+# stackchan-plan: lee los calendarios ICS y escribe /mnt/datos/stackchan/avisos.json
+# cada 10 minutos. Necesita salir a internet (solo para descargar los calendarios).
+services:
+  plan:
+    build: .
+    image: stackchan-plan:local
+    container_name: stackchan-plan
+    restart: unless-stopped
+    user: "1002:1002"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+    environment:
+      TZ: Europe/Madrid
+      VENTANA_LABORABLE: "08:00-18:00"   # avisos automáticos los días laborables en casa
+      DIAS_OFICINA: "1,2"                # 0 = lunes; martes y miércoles en la oficina
+      PERSONAL_FILTRO: ""                # vacío = todos los eventos del calendario personal
+      INTERVALO: "600"
+    volumes:
+      - /mnt/datos/stackchan:/datos
+      - /mnt/datos/stackchan-plan/estado:/estado
+      - /root/stackchan-plan/ics_trabajo:/run/secrets/ics_trabajo:ro
+      - /root/stackchan-plan/ics_personal:/run/secrets/ics_personal:ro
+    logging:
+      driver: json-file
+      options: {max-size: "1m", max-file: "3"}

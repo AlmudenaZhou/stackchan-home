@@ -1,0 +1,16 @@
+{
+  "_nota": "Catálogo de mini sets. 'suave': true = para justo antes de una reunión. Cada 'texto' debe caber en un aviso (menos de 200 caracteres).",
+  "sets": [
+    {"id": "A", "suave": false, "texto": "8 sentadillas con codo a la rodilla contraria, 5 zancadas con giro de tronco por lado y 10 círculos de hombros."},
+    {"id": "B", "suave": false, "texto": "El mejor estiramiento del mundo, 4 por lado; 30 segundos en sentadilla profunda y 8 sentadillas con los brazos arriba."},
+    {"id": "C", "suave": false, "texto": "5 sentadillas laterales por lado, 10 bisagras de cadera con la espalda recta y 10 aperturas de pecho."},
+    {"id": "D", "suave": false, "texto": "5 gusanos hasta plancha, 5 zancadas spiderman por lado y 30 segundos de sentadilla profunda."},
+    {"id": "E", "suave": false, "texto": "En el suelo: 8 gato-vaca, 5 enhebrar la aguja por lado y 6 cambios de cadera noventa-noventa."},
+    {"id": "G", "suave": false, "texto": "20 segundos en bestia, 6 pasos de bestia a cangrejo alternando lados y 4 cangrejos con alcance por lado."},
+    {"id": "H", "suave": false, "texto": "8 saltos de rana, 6 pasos de simio por lado y 30 segundos de sentadilla profunda balanceándote."},
+    {"id": "I", "suave": false, "texto": "Desde bestia, 6 pasos de pierna por debajo por lado, 5 escorpiones en plancha por lado y gateo de oso: 4 pasos adelante y 4 atrás, dos veces."},
+    {"id": "J", "suave": false, "texto": "5 veces: sentadilla, manos al suelo, salto a plancha y vuelta arriba. Luego 4 planchas con rotación y 3 zancadas con giro por lado."},
+    {"id": "F", "suave": true, "texto": "10 elevaciones de talones, 6 codo a rodilla de pie por lado, 10 giros de tronco suaves y 5 sentadillas lentas."},
+    {"id": "K", "suave": true, "texto": "10 círculos de hombros, 8 sentadillas lentas, 5 bisagras de cadera y 30 segundos de respiración tranquila."}
+  ]
+}
