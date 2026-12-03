@@ -773,6 +773,20 @@ void start()
             return std::string("Hecho: el robot ya lo está mostrando y leyendo. Responde solo «Aquí lo tienes».");
         });
 
+    // Hora local para el LLM: el servidor no la pone en el prompt para no romper la caché de Ollama.
+    McpServer::GetInstance().AddTool(
+        "self.robot.hora",
+        "Devuelve la hora local actual (Madrid). Úsala solo cuando el usuario pregunte qué hora es.",
+        std::vector<Property>{}, [](const PropertyList&) -> ReturnValue {
+            if (ahora_utc() < 1700000000) {
+                return std::string("El reloj del robot aún no está en hora; di que todavía no sabes la hora.");
+            }
+            struct tm t = ahora_local();
+            char buf[64];
+            snprintf(buf, sizeof(buf), "Son las %02d:%02d (hora de Madrid).", t.tm_hour, t.tm_min);
+            return std::string(buf);
+        });
+
     // Pila en PSRAM, como las tareas del propio firmware; prioridad baja.
     xTaskCreatePinnedToCoreWithCaps(tarea, "home", 8 * 1024, nullptr, 2, nullptr, 1, MALLOC_CAP_SPIRAM);
 }
