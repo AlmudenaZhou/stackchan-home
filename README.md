@@ -120,8 +120,8 @@ Mientras hay silencio (por franja o por tecla), la cara lleva una etiqueta "Sile
 - **WiFi** (`firmware/sdkconfig.defaults`): sin ahorro de energía, buffers de envío **dinámicos** (`CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER=y`; con los estáticos que dejó la prueba de `SPIRAM_TRY_ALLOCATE_WIFI_LWIP` el robot se colgaba al buscar la WiFi) y 16 buffers dinámicos de recepción con ventana BA de 6.
 - **Ojo con `sdkconfig`:** no está en git. Al cambiar opciones de `sdkconfig.defaults`, comprobar después con `grep` en `build/config/sdkconfig.h` que han entrado; y al deshacer una prueba, revisar también las opciones que dependían de ella.
 
-## Historial de la voz con el servidor de casa
+## Voice history with the home server
 
-Qué se probó el 3-12-2026 y por qué está como está (WebSocket frente a MQTT + UDP,
-colchón de audio, alias del modelo y el modo dormido descartado), con cómo volver
-atrás y cómo medir las pérdidas de audio: [HISTORIAL-VOZ.md](HISTORIAL-VOZ.md).
+What was tried on 3 December 2026 and why things are set up this way (WebSocket vs
+MQTT + UDP, audio pre-buffer, model alias and the dropped sleep mode), with how to
+roll back and how to measure audio loss: [VOICE-HISTORY.md](VOICE-HISTORY.md).
