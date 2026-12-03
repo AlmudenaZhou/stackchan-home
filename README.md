@@ -119,3 +119,9 @@ Mientras hay silencio (por franja o por tecla), la cara lleva una etiqueta "Sile
 - **MQTT + UDP en vez de WebSocket:** cada xiaozhi tiene su pasarela (ver `servidor/xiaozhi/LEEME.md`). La OTA devuelve `mqtt` y el robot manda la voz por UDP, como con la nube. Con WebSocket (TCP) el robot se quedaba sin RAM interna con una WiFi regular (`EspTcp: Send failed: errno=11`): voz a trozos y, arrancando directo al asistente, sin micrófono.
 - **WiFi** (`firmware/sdkconfig.defaults`): sin ahorro de energía, buffers de envío **dinámicos** (`CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER=y`; con los estáticos que dejó la prueba de `SPIRAM_TRY_ALLOCATE_WIFI_LWIP` el robot se colgaba al buscar la WiFi) y 16 buffers dinámicos de recepción con ventana BA de 6.
 - **Ojo con `sdkconfig`:** no está en git. Al cambiar opciones de `sdkconfig.defaults`, comprobar después con `grep` en `build/config/sdkconfig.h` que han entrado; y al deshacer una prueba, revisar también las opciones que dependían de ella.
+
+## Historial de la voz con el servidor de casa
+
+Qué se probó el 3-12-2026 y por qué está como está (WebSocket frente a MQTT + UDP,
+colchón de audio, alias del modelo y el modo dormido descartado), con cómo volver
+atrás y cómo medir las pérdidas de audio: [HISTORIAL-VOZ.md](HISTORIAL-VOZ.md).
