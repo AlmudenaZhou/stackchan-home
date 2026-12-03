@@ -51,7 +51,7 @@ ASR:
 LLM:
   OllamaLLM:
     type: ollama
-    model_name: qwen3:4b-instruct
+    model_name: stackchan-llm  # alias de qwen3:4b-instruct (ollama cp), ver LEEME
     base_url: http://ollama:11434
 TTS:
   OpenAITTS:

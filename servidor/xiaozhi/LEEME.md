@@ -48,3 +48,17 @@ Con WebSocket la voz va por TCP: cada trozo de audio se queda en la RAM interna 
 ## Deshacer (volver a WebSocket)
 
 Quitar `mqtt_gateway`, `mqtt_signature_key` y `udp_gateway` de `.config.yaml` (y las tres líneas `mqtt` de `generar-en.py`), `generar-en.py --aplicar`, `docker compose stop mqtt-gateway mqtt-gateway-en` y reiniciar los dos xiaozhi. El robot vuelve solo a WebSocket en el siguiente arranque. En la VM quedan las copias `.antes-mqtt` de cada fichero.
+
+## Nombre del modelo: stackchan-llm
+
+xiaozhi (core/providers/llm/ollama/ollama.py) mete "/no_think " delante del
+mensaje del usuario si el nombre del modelo empieza por "qwen3", y como copia
+la lista sin copiar cada mensaje, el prefijo se queda en el historial. qwen3:4b-instruct
+no piensa y no entiende esa orden: con frases cortas o mal transcritas contestaba
+"No entiendo que quieres decir con /no_think ...". Por eso se usa un alias que no
+empieza por qwen3 (mismo modelo, sin ocupar disco):
+
+    docker exec ollama ollama cp qwen3:4b-instruct stackchan-llm
+
+y model_name: stackchan-llm en la configuracion. Para deshacerlo: volver a
+qwen3:4b-instruct en model_name y docker exec ollama ollama rm stackchan-llm.
