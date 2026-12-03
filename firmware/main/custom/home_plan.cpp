@@ -13,6 +13,10 @@
  *  - Si no hay avisos.json de hoy, usa avisos por defecto (levantarse una vez
  *    por hora dentro del horario de trabajo).
  *
+ *  - Modo silencio (avisos solo en pantalla, sin sonido ni voz): campo "modo" de
+ *    cada aviso, franjas "silencio" de avisos.json y la tecla M de la Cardputer
+ *    (homelab-monitor) por ESP-NOW, protocolo SCH1. Ver claude/stackchan-silencio.md.
+ *
  * Nada de esto toca los servos ni las funciones de fábrica.
  *
  * SPDX-License-Identifier: MIT
@@ -31,6 +35,11 @@
 #include <ArduinoJson.h>
 #include <application.h>
 #include <mcp_server.h>
+#include <esp_now.h>
+#include <esp_wifi.h>
+#include <freertos/queue.h>
+#include <algorithm>
+#include <cstring>
 
 #include <esp_http_client.h>
 #include <esp_timer.h>
@@ -60,6 +69,7 @@ struct Aviso {
     std::string tipo;
     std::string texto;
     bool hecho = false;
+    bool soloPantalla = false;  // "modo": "pantalla": solo la tarjeta, sin sonido ni voz
 };
 
 struct Estado {
@@ -69,6 +79,8 @@ struct Estado {
     std::vector<Aviso> porDefecto;
     std::string fechaResumen;
     std::string textoResumen;
+    std::vector<std::pair<int, int>> silencio;  // franjas [desde, hasta) en minutos, de avisos.json
+    bool avisosPropios = true;  // avisos.json trae "avisos" (si no, valen los de por defecto)
 };
 
 static Estado _estado;
@@ -82,6 +94,18 @@ static std::atomic<bool> _pedir_resumen{false};
 static std::atomic<int64_t> _utc_base{0};      // segundos UTC en el momento de la base
 static std::atomic<int64_t> _mono_base_us{0};  // esp_timer_get_time() en ese momento
 static uint32_t _press_tick  = 0;
+
+// Silencio manual (tecla M de la Cardputer). Fin en esp_timer_get_time(); 0 = sin silencio.
+// Solo en memoria: si el robot se reinicia, vuelve a tener voz.
+static std::atomic<int64_t> _silencio_fin_us{0};
+static std::atomic<bool> _silencio_visible{false};  // lo que debe enseñar el indicador
+static std::atomic<bool> _indicador_vivo{false};    // el indicador está en pantalla
+
+// Límites de texto, en caracteres (no en bytes). servidor/piper/voz.py corta igual
+// (MAX_CARACTERES_AVISO y MAX_CARACTERES_RESUMEN): si no coinciden, el robot pide un
+// audio con otro identificador y no lo encuentra.
+static constexpr size_t kMaxCaracteresAviso   = 300;
+static constexpr size_t kMaxCaracteresResumen = 2000;
 
 /* -------------------------------------------------------------------------- */
 /*                                   Utilidades                               */
@@ -158,6 +182,22 @@ static bool parse_hora(const char* s, int& minuto)
     if (h < 0 || h > 23 || m < 0 || m > 59) return false;
     minuto = h * 60 + m;
     return true;
+}
+
+// Deja como mucho 'max' caracteres (puntos de código UTF-8), sin partir ninguno.
+// Igual que t[:max] en Python.
+static void recortar_caracteres(std::string& s, size_t max)
+{
+    size_t n = 0;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80) {  // empieza un carácter
+            if (n == max) {
+                s.resize(i);
+                return;
+            }
+            ++n;
+        }
+    }
 }
 
 // Descarga una URL a 'out'. Solo acepta 200 y cuerpos menores de kMaxBody.
@@ -245,10 +285,29 @@ static void cargar_avisos(const std::string& dia)
         if (!parse_hora(a["hora"] | "", av.minuto) || texto[0] == '\0') continue;
         av.tipo  = a["tipo"] | "aviso";
         av.texto = texto;
-        if (av.texto.size() > 300) av.texto.resize(300);
+        recortar_caracteres(av.texto, kMaxCaracteresAviso);
+        const char* modo = a["modo"] | "voz";
+        av.soloPantalla  = std::strcmp(modo, "pantalla") == 0;
         nuevos.push_back(std::move(av));
         if (nuevos.size() >= 48) break;
     }
+
+    // Franjas de silencio: [desde, hasta) en hora de Madrid; "24:00" vale como fin del día.
+    std::vector<std::pair<int, int>> franjas;
+    for (JsonObject f : doc["silencio"].as<JsonArray>()) {
+        int desde = 0, hasta = 0;
+        const char* h = f["hasta"] | "";
+        if (!parse_hora(f["desde"] | "", desde)) continue;
+        if (std::strcmp(h, "24:00") == 0) {
+            hasta = 24 * 60;
+        } else if (!parse_hora(h, hasta)) {
+            continue;
+        }
+        if (hasta <= desde) continue;  // no se admiten franjas que crucen la medianoche
+        franjas.emplace_back(desde, hasta);
+        if (franjas.size() >= 24) break;
+    }
+    const bool propios = doc["avisos"].is<JsonArray>();
 
     xSemaphoreTake(_mutex, portMAX_DELAY);
     // Conserva qué avisos ya se dieron si el fichero se vuelve a descargar igual.
@@ -260,9 +319,12 @@ static void cargar_avisos(const std::string& dia)
         }
     }
     _estado.fechaAvisos = dia;
-    _estado.avisos      = std::move(nuevos);
+    _estado.avisos        = std::move(nuevos);
+    _estado.silencio      = std::move(franjas);
+    _estado.avisosPropios = propios;
     xSemaphoreGive(_mutex);
-    mclog::tagInfo(_tag, "avisos de hoy cargados: {}", _estado.avisos.size());
+    mclog::tagInfo(_tag, "avisos de hoy cargados: {}{}, franjas de silencio: {}", _estado.avisos.size(),
+                   propios ? "" : " (sin lista propia: los de por defecto)", _estado.silencio.size());
 }
 
 static void cargar_resumen(const std::string& dia)
@@ -282,7 +344,7 @@ static void cargar_resumen(const std::string& dia)
     xSemaphoreTake(_mutex, portMAX_DELAY);
     _estado.fechaResumen = dia;
     _estado.textoResumen = texto;
-    if (_estado.textoResumen.size() > 2000) _estado.textoResumen.resize(2000);
+    recortar_caracteres(_estado.textoResumen, kMaxCaracteresResumen);
     xSemaphoreGive(_mutex);
     mclog::tagInfo(_tag, "resumen de hoy cargado");
 }
@@ -359,10 +421,12 @@ static void decir_por_asistente(const std::string& texto)
     Application::GetInstance().WakeWordInvoke(orden);
 }
 
-static void disparar_aviso(const Aviso& a)
+// soloPantalla: por el campo "modo", por una franja de silencio o por la tecla M.
+static void disparar_aviso(const Aviso& a, bool soloPantalla)
 {
-    mclog::tagInfo(_tag, "aviso {}: {}", a.tipo, a.texto);
+    mclog::tagInfo(_tag, "aviso {}{}: {}", a.tipo, soloPantalla ? " (solo pantalla)" : "", a.texto);
     mostrar("¡Toca moverse!", a.texto, 0xFFDF9A, 0x47330A, 5 * 60 * 1000);
+    if (soloPantalla) return;  // sin sonido ni voz
     hal_bridge::app_play_sound(OGG_NEW_NOTIFICATION);
     if (decir_local(a.texto)) return;
 #if CONFIG_STACKCHAN_HOME_VOZ_AVISOS
@@ -405,6 +469,173 @@ static void mostrar_resumen()
 /*                                   Tarea                                    */
 /* -------------------------------------------------------------------------- */
 
+/* -------------------------------------------------------------------------- */
+/*                                  Silencio                                  */
+/* -------------------------------------------------------------------------- */
+
+static bool silencio_manual()
+{
+    int64_t fin = _silencio_fin_us.load();
+    return fin > 0 && esp_timer_get_time() < fin;
+}
+
+// Si ahora cae dentro de una franja "silencio" de hoy, el minuto en que acaba; si no, -1.
+static int fin_franja_actual()
+{
+    if (!hora_valida()) return -1;
+    std::string dia = hoy();
+    int ahora       = minuto_actual();
+    int fin         = -1;
+    xSemaphoreTake(_mutex, portMAX_DELAY);
+    if (_estado.fechaAvisos == dia) {
+        for (auto& f : _estado.silencio) {
+            if (ahora >= f.first && ahora < f.second) fin = std::max(fin, f.second);
+        }
+    }
+    xSemaphoreGive(_mutex);
+    return fin;
+}
+
+static std::string hhmm_local(int64_t utc)
+{
+    time_t t = static_cast<time_t>(utc + desfase(utc));
+    struct tm l;
+    gmtime_r(&t, &l);
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%02d:%02d", l.tm_hour, l.tm_min);
+    return buf;
+}
+
+// Respuesta SCH1 con el estado: "SCH1 OK SIL HH:MM" (en silencio hasta esa hora de Madrid)
+// o "SCH1 OK VOZ". Manda el silencio manual; si no lo hay, el de una franja.
+static std::string estado_silencio()
+{
+    int64_t fin   = _silencio_fin_us.load();
+    int64_t ahora = esp_timer_get_time();
+    if (fin > ahora) {
+        if (!hora_valida()) return "SCH1 OK SIL --:--";
+        return "SCH1 OK SIL " + hhmm_local(ahora_utc() + (fin - ahora + 999999) / 1000000);
+    }
+    int ff = fin_franja_actual();
+    if (ff >= 0) {
+        char buf[24];
+        snprintf(buf, sizeof(buf), "SCH1 OK SIL %02d:%02d", (ff / 60) % 24, ff % 60);
+        return buf;
+    }
+    return "SCH1 OK VOZ";
+}
+
+// Pone o quita el indicador de silencio de la cara. Se llama cada segundo desde la tarea.
+static void actualizar_indicador()
+{
+    bool sil          = silencio_manual() || fin_franja_actual() >= 0;
+    _silencio_visible = sil;
+    if (sil && !_indicador_vivo.load()) {
+        LvglLockGuard lock;
+        _indicador_vivo = true;
+        GetStackChan().avatar().addDecorator(std::make_unique<SilencioView>(&_silencio_visible, &_indicador_vivo));
+    }
+}
+
+#if CONFIG_STACKCHAN_HOME_SILENCIO_ESPNOW
+// ESP-NOW directo con la Cardputer (homelab-monitor, tecla M). Solo se aceptan mensajes de
+// CONFIG_STACKCHAN_HOME_CARDPUTER_MAC. Mensajes (texto ASCII, sin terminador, <= 32 bytes):
+//   "SCH1 SIL <min>" (1-480): silencio durante esos minutos
+//   "SCH1 VOZ": quitar el silencio manual
+//   "SCH1 EST": solo preguntar el estado
+// El robot contesta siempre con estado_silencio(). Cualquier otro mensaje se ignora.
+struct MensajeNow {
+    char txt[33];
+};
+static QueueHandle_t _cola_now = nullptr;
+static uint8_t _mac_cardputer[6];
+static bool _now_intentado = false;
+
+static bool parse_mac(const char* s, uint8_t out[6])
+{
+    unsigned v[6];
+    if (!s || sscanf(s, "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) return false;
+    for (int i = 0; i < 6; ++i) {
+        if (v[i] > 255) return false;
+        out[i] = static_cast<uint8_t>(v[i]);
+    }
+    return true;
+}
+
+// Corre en la tarea de la WiFi: solo filtra y encola, sin trabajo largo.
+static void al_recibir_now(const esp_now_recv_info_t* info, const uint8_t* data, int len)
+{
+    if (!info || !data || len <= 0 || len > 32 || !_cola_now) return;
+    if (std::memcmp(info->src_addr, _mac_cardputer, 6) != 0) return;  // solo la Cardputer
+    MensajeNow m{};
+    std::memcpy(m.txt, data, len);
+    m.txt[len] = '\0';
+    xQueueSend(_cola_now, &m, 0);
+}
+
+static void atender_now(const MensajeNow& m)
+{
+    const char* t = m.txt;
+    if (std::strncmp(t, "SCH1 ", 5) != 0) return;
+    t += 5;
+    if (std::strncmp(t, "SIL ", 4) == 0) {
+        int minutos = std::atoi(t + 4);
+        if (minutos < 1 || minutos > 480) return;
+        _silencio_fin_us = esp_timer_get_time() + static_cast<int64_t>(minutos) * 60 * 1000000;
+        mclog::tagInfo(_tag, "silencio manual {} min (Cardputer)", minutos);
+    } else if (std::strcmp(t, "VOZ") == 0) {
+        _silencio_fin_us = 0;
+        mclog::tagInfo(_tag, "silencio manual quitado (Cardputer)");
+    } else if (std::strcmp(t, "EST") != 0) {
+        return;
+    }
+    std::string r = estado_silencio();
+    esp_err_t e   = esp_now_send(_mac_cardputer, reinterpret_cast<const uint8_t*>(r.data()), r.size());
+    if (e != ESP_OK) mclog::tagWarn(_tag, "ESP-NOW: no se pudo contestar ({})", static_cast<int>(e));
+}
+
+static void tarea_now(void*)
+{
+    MensajeNow m;
+    while (true) {
+        if (xQueueReceive(_cola_now, &m, portMAX_DELAY) == pdTRUE) atender_now(m);
+    }
+}
+
+// Una sola vez, con la WiFi ya conectada (el asistente listo): el canal es el de la WiFi de casa.
+static void iniciar_espnow()
+{
+    if (_now_intentado) return;
+    _now_intentado = true;
+    if (!parse_mac(CONFIG_STACKCHAN_HOME_CARDPUTER_MAC, _mac_cardputer)) {
+        mclog::tagWarn(_tag, "ESP-NOW apagado: falta la MAC de la Cardputer (menuconfig)");
+        return;
+    }
+    esp_err_t e = esp_now_init();
+    if (e != ESP_OK) {
+        mclog::tagWarn(_tag, "ESP-NOW: esp_now_init falló ({})", static_cast<int>(e));
+        return;
+    }
+    esp_now_peer_info_t peer{};
+    std::memcpy(peer.peer_addr, _mac_cardputer, 6);
+    peer.channel = 0;  // el canal actual de la WiFi
+    peer.ifidx   = WIFI_IF_STA;
+    peer.encrypt = false;
+    e = esp_now_add_peer(&peer);
+    if (e != ESP_OK && e != ESP_ERR_ESPNOW_EXIST) {
+        mclog::tagWarn(_tag, "ESP-NOW: no se pudo añadir la Cardputer ({})", static_cast<int>(e));
+        return;
+    }
+    _cola_now = xQueueCreate(4, sizeof(MensajeNow));
+    xTaskCreate(tarea_now, "home_now", 4096, nullptr, 3, nullptr);
+    esp_now_register_recv_cb(al_recibir_now);
+    uint8_t mia[6] = {0};
+    esp_wifi_get_mac(WIFI_IF_STA, mia);
+    mclog::tagInfo(_tag, "ESP-NOW escuchando (SCH1); MAC del robot {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", mia[0], mia[1],
+                   mia[2], mia[3], mia[4], mia[5]);
+}
+#endif
+
 static void revisar_avisos()
 {
     std::string dia = hoy();
@@ -413,7 +644,7 @@ static void revisar_avisos()
 
     xSemaphoreTake(_mutex, portMAX_DELAY);
     std::vector<Aviso>* lista = nullptr;
-    if (_estado.fechaAvisos == dia) {
+    if (_estado.fechaAvisos == dia && _estado.avisosPropios) {
         lista = &_estado.avisos;
     } else {
         generar_por_defecto(dia);
@@ -429,8 +660,9 @@ static void revisar_avisos()
     }
     xSemaphoreGive(_mutex);
 
+    const bool silencio = !toca.empty() && (silencio_manual() || fin_franja_actual() >= 0);
     for (auto& a : toca) {
-        disparar_aviso(a);
+        disparar_aviso(a, silencio || a.soloPantalla);
         vTaskDelay(pdMS_TO_TICKS(3000));
     }
 }
@@ -446,6 +678,11 @@ static void tarea(void*)
         vTaskDelay(pdMS_TO_TICKS(1000));
 
         if (!hal_bridge::is_xiaozhi_ready()) continue;
+
+#if CONFIG_STACKCHAN_HOME_SILENCIO_ESPNOW
+        iniciar_espnow();
+#endif
+        actualizar_indicador();
 
         uint32_t ahora_ms = GetHAL().millis();
         if (!hora_valida()) {

@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <memory>
+#include <atomic>
 
 LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
 
@@ -87,6 +88,42 @@ private:
     std::unique_ptr<uitk::lvgl_cpp::Label> _title;
     std::unique_ptr<uitk::lvgl_cpp::Label> _msg;
     std::unique_ptr<uitk::lvgl_cpp::Button> _btn_ok;
+};
+
+// Indicador de silencio: una etiqueta pequeña arriba a la derecha de la cara. Se quita sola
+// cuando *visible pasa a false; al destruirse pone *vivo a false para que se pueda volver a poner.
+class SilencioView : public stackchan::avatar::Decorator {
+public:
+    SilencioView(const std::atomic<bool>* visible, std::atomic<bool>* vivo) : _visible(visible), _vivo(vivo)
+    {
+        _pill = std::make_unique<uitk::lvgl_cpp::Container>(lv_screen_active());
+        _pill->setBgColor(lv_color_hex(0x26206A));
+        _pill->removeFlag(LV_OBJ_FLAG_SCROLLABLE);
+        _pill->removeFlag(LV_OBJ_FLAG_CLICKABLE);  // no tapa los toques a la cara
+        _pill->setBorderWidth(0);
+        _pill->setRadius(14);
+        _pill->setSize(104, 30);
+        _pill->align(LV_ALIGN_TOP_RIGHT, -6, 6);
+        _label = std::make_unique<uitk::lvgl_cpp::Label>(_pill->get());
+        _label->setText("Silencio");
+        _label->setTextFont(&BUILTIN_TEXT_FONT);
+        _label->setTextColor(lv_color_hex(0xFFFFFF));
+        _label->align(LV_ALIGN_CENTER, 0, 0);
+    }
+    ~SilencioView()
+    {
+        if (_vivo) _vivo->store(false);
+    }
+    void _update() override
+    {
+        if (!_visible->load()) requestDestroy();
+    }
+
+private:
+    const std::atomic<bool>* _visible;
+    std::atomic<bool>* _vivo;
+    std::unique_ptr<uitk::lvgl_cpp::Container> _pill;
+    std::unique_ptr<uitk::lvgl_cpp::Label> _label;
 };
 
 }  // namespace home

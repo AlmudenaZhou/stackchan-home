@@ -98,3 +98,15 @@ El asistente puede hablar con dos servidores:
 - **Cambiar la dirección del servidor de casa** (otra IP o puerto): en `idf.py menuconfig`, menú de stackchan-home, «Dirección OTA del servidor de IA de casa», o en `sdkconfig` la línea `CONFIG_STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL="http://IP:8003/xiaozhi/ota/"` (la barra final es obligatoria). Compilar con `idf.py reconfigure build`, grabar, y en el robot apagar y volver a encender el interruptor (si no, sigue guardada la dirección vieja). También hay que cambiar `server.websocket` en la configuración de xiaozhi-server y las reglas del cortafuegos.
 - **Volver a la nube sin la pantalla de ajustes**: grabar otro firmware no basta (todos leen `wifi/ota_url`). La forma segura es restaurar la copia de la flash de fábrica (ver «Para volver al de fábrica» en el estado del homelab), que deja la NVS como venía.
 - **Comprobar qué servidor usa**: la pantalla de ajustes muestra el interruptor según lo guardado. En el registro serie sale `Setup-ServidorIA` al guardar. En la VM 102, `sudo docker logs xiaozhi` muestra cada conexión del robot (si no aparece nada al hablarle, está usando la nube).
+
+## Modo silencio (avisos solo en pantalla)
+
+Para reuniones: el aviso sale en la cara (tarjeta) pero sin sonido ni voz. Tres formas, que se suman:
+
+- **Campo `modo` de cada aviso** en `avisos.json`: `"pantalla"` = solo tarjeta; `"voz"` o sin campo = tarjeta, sonido y voz. Piper no genera audio para los avisos `"pantalla"`.
+- **Franjas `silencio`** en `avisos.json` (al mismo nivel que `fecha`): `[{"desde":"10:00","hasta":"11:00"}]`, hora de Madrid, `desde` incluido y `hasta` excluido (`"24:00"` vale como fin del día), como mucho 24, sin cruzar la medianoche. Valen también para los avisos por defecto: un `avisos.json` de hoy con `silencio` y sin `avisos` deja los de por defecto.
+- **Tecla M de la Cardputer** (`homelab-monitor`), por ESP-NOW, protocolo SCH1 (texto ASCII, <= 32 bytes): `SCH1 SIL <1-480>` silencia esos minutos, `SCH1 VOZ` lo quita, `SCH1 EST` pregunta. El robot contesta `SCH1 OK SIL HH:MM` (hora de Madrid en que acaba) u `SCH1 OK VOZ`. Solo acepta mensajes de `CONFIG_STACKCHAN_HOME_CARDPUTER_MAC` (menuconfig, `stackchan-home`); vacía, no escucha ESP-NOW (`CONFIG_STACKCHAN_HOME_SILENCIO_ESPNOW` lo apaga del todo). El silencio de la tecla vive solo en memoria: al reiniciar, vuelve la voz. ESP-NOW arranca cuando el asistente está listo (WiFi conectada), en el canal de la WiFi de casa, sin cifrar.
+
+Mientras hay silencio (por franja o por tecla), la cara lleva una etiqueta "Silencio" arriba a la derecha.
+
+**Corte de textos por caracteres:** el robot (`recortar_caracteres`, `kMaxCaracteresAviso` = 300 y `kMaxCaracteresResumen` = 2000) y Piper (`MAX_CARACTERES_AVISO` y `MAX_CARACTERES_RESUMEN` en `voz.py`) cortan igual, por caracteres y no por bytes, para que el FNV-1a del texto, y por tanto el nombre del audio, coincida. Si se cambia uno, hay que cambiar el otro.

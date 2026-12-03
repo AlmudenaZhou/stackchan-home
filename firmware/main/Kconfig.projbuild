@@ -1102,4 +1102,20 @@ config STACKCHAN_HOME_SERVIDOR_LOCAL_OTA_URL
         Se usa cuando en el robot está activado Ajustes -> AI.Agent -> Servidor.
         Apagado: la nube de xiaozhi (CONFIG_OTA_URL). La barra final es obligatoria.
 
+config STACKCHAN_HOME_SILENCIO_ESPNOW
+    bool "Escuchar la tecla de silencio de la Cardputer (ESP-NOW, protocolo SCH1)"
+    default y
+    depends on STACKCHAN_HOME_ENABLE
+    help
+        La tecla M de homelab-monitor silencia los avisos 60 minutos o lo quita.
+        Solo se aceptan mensajes de la MAC de abajo. Ver claude/stackchan-silencio.md.
+
+config STACKCHAN_HOME_CARDPUTER_MAC
+    string "MAC (WiFi STA) de la Cardputer que puede silenciar el robot"
+    default ""
+    depends on STACKCHAN_HOME_SILENCIO_ESPNOW
+    help
+        Formato AA:BB:CC:DD:EE:FF; la enseña homelab-monitor al arrancar.
+        Vacía: el robot no escucha ESP-NOW.
+
 endmenu

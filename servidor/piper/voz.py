@@ -18,6 +18,10 @@ AUDIO = DATOS / "audio"
 VOZ = os.environ.get("VOZ", "es_ES-davefx-medium")
 MODELO = Path("/voces") / f"{VOZ}.onnx"
 DIAS_LIMPIEZA = 7
+# Límites de texto en caracteres, iguales que kMaxCaracteresAviso y kMaxCaracteresResumen
+# del firmware (home_plan.cpp): si no coinciden, el robot pide otro identificador.
+MAX_CARACTERES_AVISO = 300
+MAX_CARACTERES_RESUMEN = 2000
 
 
 def fnv1a64(texto: str) -> str:
@@ -39,12 +43,14 @@ def textos() -> list[str]:
         if clave is None:
             t = doc.get("texto")
             if isinstance(t, str) and t.strip():
-                salida.append(t[:2000])
+                salida.append(t[:MAX_CARACTERES_RESUMEN])
         else:
             for a in doc.get(clave) or []:
+                if isinstance(a, dict) and a.get("modo") == "pantalla":
+                    continue  # solo pantalla: el robot no lo dice, no hace falta audio
                 t = a.get("texto") if isinstance(a, dict) else None
                 if isinstance(t, str) and t.strip():
-                    salida.append(t[:300])
+                    salida.append(t[:MAX_CARACTERES_AVISO])
     return salida
 
 
