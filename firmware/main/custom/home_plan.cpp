@@ -38,6 +38,7 @@
 #include <ArduinoJson.h>
 #include <application.h>
 #include <mcp_server.h>
+#include <board.h>
 #include <esp_now.h>
 #include <esp_heap_caps.h>
 #include <esp_wifi.h>
@@ -103,7 +104,10 @@ static uint32_t _press_tick  = 0;
 // Solo en memoria: si el robot se reinicia, vuelve a tener voz.
 static std::atomic<int64_t> _silencio_fin_us{0};
 static std::atomic<bool> _silencio_visible{false};  // lo que debe enseñar el indicador
-static std::atomic<bool> _indicador_vivo{false};    // el indicador está en pantalla
+static std::atomic<bool> _indicador_vivo{false};
+// Modo dormido (tecla de la Cardputer, SCH1 DOR / DES): pantalla apagada, servos sin par,
+// sin escucha ni conversacion y sin avisos. Solo queda la radio (ESP-NOW). Solo en memoria.
+static std::atomic<bool> _dormido{false};    // el indicador está en pantalla
 
 // Límites de texto, en caracteres (no en bytes). servidor/piper/voz.py corta igual
 // (MAX_CARACTERES_AVISO y MAX_CARACTERES_RESUMEN): si no coinciden, el robot pide un
@@ -583,11 +587,99 @@ static void al_recibir_now(const esp_now_recv_info_t* info, const uint8_t* data,
 static std::atomic<int> _idioma{0};
 static int codigo_idioma(const std::string& i) { return i == "es" ? 1 : i == "en" ? 2 : 3; }
 
+static esp_timer_handle_t _timer_dormido = nullptr;
+
+static void responder_now(const std::string& r)
+{
+    esp_err_t e = esp_now_send(_mac_cardputer, reinterpret_cast<const uint8_t*>(r.data()), r.size());
+    if (e != ESP_OK) mclog::tagWarn(_tag, "ESP-NOW: no se pudo contestar ({})", static_cast<int>(e));
+}
+
+// Todo esto corre en la tarea principal (Application::Schedule), nunca en la de ESP-NOW.
+// Cierra la conversacion si hay una y apaga la escucha de «Hi Stack-chan». Se repite cada
+// segundo mientras duerme, porque xiaozhi vuelve a encender la escucha al volver a reposo.
+static void reforzar_dormido()
+{
+    auto& app = Application::GetInstance();
+    auto st = app.GetDeviceState();
+    if (st == kDeviceStateSpeaking) {
+        app.AbortSpeaking(kAbortReasonNone);
+    } else if (st == kDeviceStateListening) {
+        app.ToggleChatState();  // cierra el canal de audio
+    }
+    app.GetAudioService().EnableWakeWordDetection(false);
+    app.GetAudioService().EnableVoiceProcessing(false);
+}
+
+static void aplicar_despierto()
+{
+    if (_timer_dormido) esp_timer_stop(_timer_dormido);
+    auto& motion = GetStackChan().motion();
+    motion.setModifyLock(false);
+    motion.setTorqueEnabled(true);
+    if (auto* bl = Board::GetInstance().GetBacklight()) bl->RestoreBrightness();
+    Application::GetInstance().GetAudioService().EnableWakeWordDetection(true);
+}
+
+static void tic_dormido(void*)
+{
+    Application::GetInstance().Schedule([]() {
+        if (!_dormido.load()) return;
+        auto* tp = GetHAL().lvTouchpad;
+        if (tp && lv_indev_get_state(tp) == LV_INDEV_STATE_PRESSED) {
+            _dormido = false;
+            mclog::tagInfo(_tag, "despierto (pantalla tocada)");
+            aplicar_despierto();
+            return;
+        }
+        reforzar_dormido();
+    });
+}
+
+static void aplicar_dormido()
+{
+    if (!_dormido.load()) return;
+    auto& motion = GetStackChan().motion();
+    motion.setTorqueEnabled(false);
+    motion.setModifyLock(true);
+    if (auto* bl = Board::GetInstance().GetBacklight()) bl->SetBrightness(0);
+    reforzar_dormido();
+    if (!_timer_dormido) {
+        esp_timer_create_args_t a = {};
+        a.callback = tic_dormido;
+        a.name     = "dormido";
+        esp_timer_create(&a, &_timer_dormido);
+    }
+    esp_timer_start_periodic(_timer_dormido, 1000 * 1000);
+}
+
 static void atender_now(const MensajeNow& m)
 {
     const char* t = m.txt;
     if (std::strncmp(t, "SCH1 ", 5) != 0) return;
     t += 5;
+    // Modo dormido (SCH1 DOR / DES). Mientras duerme, EST, SIL y VOZ contestan "SCH1 OK DOR".
+    if (std::strcmp(t, "DOR") == 0) {
+        if (!_dormido.exchange(true)) {
+            mclog::tagInfo(_tag, "modo dormido (Cardputer)");
+            Application::GetInstance().Schedule([]() { aplicar_dormido(); });
+        }
+        responder_now("SCH1 OK DOR");
+        return;
+    }
+    if (std::strcmp(t, "DES") == 0) {
+        if (_dormido.exchange(false)) {
+            mclog::tagInfo(_tag, "despierto (Cardputer)");
+            Application::GetInstance().Schedule([]() { aplicar_despierto(); });
+        }
+        responder_now(estado_silencio());
+        return;
+    }
+    if (_dormido.load() &&
+        (std::strcmp(t, "EST") == 0 || std::strcmp(t, "VOZ") == 0 || std::strncmp(t, "SIL ", 4) == 0)) {
+        responder_now("SCH1 OK DOR");
+        return;
+    }
     if (std::strncmp(t, "SIL ", 4) == 0) {
         int minutos = std::atoi(t + 4);
         if (minutos < 1 || minutos > 480) return;
@@ -760,7 +852,7 @@ static void tarea(void*)
         static uint32_t ultima_revision = 0;
         if (ahora_ms - ultima_revision > 20 * 1000) {
             ultima_revision = ahora_ms;
-            revisar_avisos();
+            if (!_dormido.load()) revisar_avisos();  // dormido: sin avisos
         }
     }
 }
