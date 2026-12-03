@@ -36,6 +36,7 @@
 #include <application.h>
 #include <mcp_server.h>
 #include <esp_now.h>
+#include <esp_heap_caps.h>
 #include <esp_wifi.h>
 #include <freertos/queue.h>
 #include <algorithm>
@@ -611,6 +612,7 @@ static void iniciar_espnow()
         mclog::tagWarn(_tag, "ESP-NOW apagado: falta la MAC de la Cardputer (menuconfig)");
         return;
     }
+    const size_t libre_antes = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     esp_err_t e = esp_now_init();
     if (e != ESP_OK) {
         mclog::tagWarn(_tag, "ESP-NOW: esp_now_init falló ({})", static_cast<int>(e));
@@ -627,10 +629,12 @@ static void iniciar_espnow()
         return;
     }
     _cola_now = xQueueCreate(4, sizeof(MensajeNow));
-    xTaskCreate(tarea_now, "home_now", 4096, nullptr, 3, nullptr);
+    // Pila en la PSRAM: la RAM interna hace falta para el TLS y el audio cifrado de la nube.
+    xTaskCreatePinnedToCoreWithCaps(tarea_now, "home_now", 4096, nullptr, 3, nullptr, 1, MALLOC_CAP_SPIRAM);
     esp_now_register_recv_cb(al_recibir_now);
     uint8_t mia[6] = {0};
     esp_wifi_get_mac(WIFI_IF_STA, mia);
+    mclog::tagInfo(_tag, "ESP-NOW: RAM interna libre {} -> {} bytes", libre_antes, heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     mclog::tagInfo(_tag, "ESP-NOW escuchando (SCH1); MAC del robot {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", mia[0], mia[1],
                    mia[2], mia[3], mia[4], mia[5]);
 }
