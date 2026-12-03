@@ -10,6 +10,14 @@ import requests
 TAG = __name__
 logger = setup_logging()
 
+# parche homelab: frases que Whisper se inventa con ruido o silencio (se compara en minúsculas, por subcadena)
+FRASES_FALSAS = [
+    "suscríbete", "suscribete", "suscríbanse", "subtítulos realizados", "subtítulos por",
+    "gracias por ver", "gracias por vernos", "amara.org",
+    "thanks for watching", "thank you for watching", "subscribe to", "like and subscribe",
+]
+
+
 class ASRProvider(ASRProviderBase):
     def __init__(self, config: dict, delete_audio_file: bool):
         self.interface_type = InterfaceType.NON_STREAM
@@ -17,6 +25,8 @@ class ASRProvider(ASRProviderBase):
         self.api_url = config.get("base_url")
         self.model = config.get("model_name"); self.language = config.get("language")  # parche homelab
         self.guardar_wav = config.get("guardar_wav")  # parche homelab: pruebas STT
+        self.vad_filter = config.get("vad_filter", True)  # parche homelab: quitar trozos sin voz
+        self.frases_falsas = [f.lower() for f in config.get("frases_falsas", FRASES_FALSAS)]  # parche homelab
         self.output_dir = config.get("output_dir")
         self.delete_audio_file = delete_audio_file
 
@@ -43,6 +53,7 @@ class ASRProvider(ASRProviderBase):
             data = {
                 "model": self.model,
             **({"language": self.language} if self.language else {}),
+            **({"vad_filter": "true"} if self.vad_filter else {}),  # parche homelab
             }
 
 
@@ -64,6 +75,10 @@ class ASRProvider(ASRProviderBase):
 
             if response.status_code == 200:
                 text = response.json().get("text", "")
+                limpio = text.strip().lower()  # parche homelab: frases inventadas por Whisper
+                if limpio and any(f in limpio for f in self.frases_falsas):
+                    logger.bind(tag=TAG).info(f"parche homelab: frase inventada descartada: {text}")
+                    text = ""
                 return text, file_path
             else:
                 raise Exception(f"API请求失败: {response.status_code} - {response.text}")

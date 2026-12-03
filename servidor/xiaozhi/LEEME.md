@@ -70,3 +70,14 @@ Con WebSocket se uso PRE_BUFFER_COUNT = 8 (480 ms). Con MQTT + UDP, esa rafaga d
 robot mostraba 36 de ~110 paquetes perdidos ("wrong sequence"). Desde el 3 de
 diciembre, 21:40, el parche deja PRE_BUFFER_COUNT = 2 (el valor de serie) y la voz
 se oye bien. Si se vuelve a WebSocket, valorar subirlo otra vez.
+
+## Filtro de voz y frases inventadas (asr_openai.py)
+
+Desde el 4 de diciembre (00:25) el parche de asr_openai.py manda vad_filter=true a
+speaches: Whisper quita los trozos sin voz antes de transcribir (con 2 s de ruido
+blanco, sin filtro devolvia "Gracias."; con filtro, nada). Ademas descarta las
+frases que Whisper se inventa con ruido (FRASES_FALSAS: "suscribete", "gracias por
+ver", "subtitulos por", "thanks for watching"...; se comparan en minusculas, por
+subcadena) y lo apunta en el registro como "frase inventada descartada". Se
+configura en ASR.OpenaiASR con vad_filter: false o frases_falsas: [...]. Copia
+anterior en la VM: parches/asr_openai.py.antes-vad. Script: parche_vad.py.
