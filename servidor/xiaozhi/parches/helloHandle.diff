@@ -1,0 +1,11 @@
+--- helloHandle.orig.py	2026-12-04 14:01:10.736941420 +0000
++++ helloHandle.py	2026-12-04 14:01:10.195175545 +0000
+@@ -52,7 +52,7 @@
+         format = audio_params.get("format")
+         conn.logger.bind(tag=TAG).debug(f"客户端音频格式: {format}")
+         conn.audio_format = format
+-        conn.welcome_msg["audio_params"] = audio_params
++        conn.welcome_msg["audio_params"] = {**audio_params, "sample_rate": conn.sample_rate}  # parche homelab: decir al robot que el TTS va a 24 kHz
+     features = msg_json.get("features")
+     if features:
+         conn.logger.bind(tag=TAG).debug(f"客户端特性: {features}")

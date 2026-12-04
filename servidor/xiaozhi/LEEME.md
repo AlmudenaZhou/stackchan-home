@@ -12,6 +12,7 @@ Copia **sin claves** de lo que corre en la VM 102 (`/opt/ia`), para poder rehace
 | `idiomas/generar-en.py` | `/opt/ia/xiaozhi/idiomas/` | Copia la configuración española y cambia lo del idioma (Whisper `en`, voz `lessac`, plantilla, puertos 8010/8013, pasarela MQTT del inglés). Sin argumentos, prueba en seco; con `--aplicar`, escribe. |
 | `parches/asr_openai.py` (+ `.diff`) | `/opt/ia/xiaozhi/parches/`, montado en solo lectura sobre `core/providers/asr/openai.py` | Manda el idioma a Whisper y permite guardar los WAV de prueba (`guardar_wav`). |
 | `parches/sendAudioHandle.py` (+ `.diff`) | igual, sobre `core/handle/sendAudioHandle.py` | `PRE_BUFFER_COUNT` de 2 a 8: 480 ms de colchón de audio contra los cortes de la WiFi. |
+| `parches/helloHandle.py` (+ `.diff`) | igual, sobre `core/handle/helloHandle.py` | Al saludar, responde al robot con la frecuencia real de la voz del servidor (24 kHz) en vez de copiar la del micrófono (16 kHz). Así el robot no remuestrea. |
 | `compose.ejemplo.yaml` | `/opt/ia/compose.yaml` | Todos los servicios: `ollama`, `speaches`, `xiaozhi`, `xiaozhi-en`, `mqtt-gateway`, `mqtt-gateway-en`. |
 | `../mqtt-gateway/` | `/opt/ia/mqtt-gateway` y `/opt/ia/mqtt-gateway-en` | Configuración de las dos pasarelas MQTT + UDP (ver abajo). |
 

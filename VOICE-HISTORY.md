@@ -15,6 +15,11 @@ changing the model.
 - Model: `qwen3:4b-instruct`, which xiaozhi uses under the name
   `stackchan-llm`.
 
+**Update, 4 December (15:00):** same robot firmware. The server now tells the
+robot that its speech is 24 kHz (patch `helloHandle.py`, section 6). With
+this, the user reports it sounds "much better" again. A firmware change to
+the network buffers was tried and reverted (section 7).
+
 ## 1. WebSocket vs MQTT + UDP
 
 **With WebSocket (TCP)**, any audio that cannot be sent stays in the robot's
@@ -121,3 +126,54 @@ found: while awake, that code does almost nothing. Suspects:
   by the `stackchan-ip` task on the host (firewall IP set `stackchan`).
 - Robot WiFi buffers: dynamic TX buffers (`99f036e`), 16 RX buffers and a BA
   window of 6 (`8b5a47f`).
+
+## 6. Speech sample rate: tell the robot the truth (24 kHz)
+
+Set by the patch `servidor/xiaozhi/parches/helloHandle.py` (4 December).
+
+- xiaozhi-server already encodes its speech at **24 kHz** (`xiaozhi.audio_params.sample_rate`
+  in its default `config.yaml`; the log line is `配置输出音频采样率为: 24000`).
+- But when the robot says hello, `core/handle/helloHandle.py` copies the
+  robot's own `audio_params` into the reply. The robot records at 16 kHz, so
+  the server answered **16 kHz**.
+- The robot believed it: it decoded the Opus speech at 16 kHz (losing the
+  treble) and then resampled it to 24 kHz for its speaker. Its log said
+  `Server sample rate 16000 does not match device output 24000, resampling`.
+  That costs CPU and internal RAM at the worst moment, while it speaks.
+- The patch keeps the robot's format but replies with the server's real rate:
+  `conn.welcome_msg["audio_params"] = {**audio_params, "sample_rate": conn.sample_rate}`.
+  Uplink (microphone) audio is not affected: the server decodes it at 16 kHz
+  with fixed decoders.
+- **To roll back:** remove the `helloHandle.py` mount from both xiaozhi
+  services in `compose.yaml` (backup `compose.yaml.antes-24k` on VM 102) and
+  run `docker compose up -d xiaozhi xiaozhi-en`.
+
+## 7. Choppy speech on 4 December: what did not help
+
+Symptom: gaps between words, worst during long answers. The robot's USB log
+showed bursts of losses about 8 s into speech (for example 27 packets in 10
+gaps within 3 s). WiFi at idle lost nothing.
+
+- **Server "burst" patch (reverted).** Hypothesis: when the server falls
+  behind, xiaozhi's rate controller (`core/utils/audioRateController.py`)
+  catches up by sending a burst. The patch moved the schedule forward instead
+  of bursting and logged when it did. The log never fired, so the hypothesis
+  was wrong; it was removed. The script is `/root/parche_rafaga.py` on the
+  Proxmox host.
+- **Power.** Not the cause: still choppy on a wall charger. WiFi power save
+  was already off (`CONFIG_STACKCHAN_HOME_WIFI_SIN_AHORRO`).
+- **Network buffers in firmware (reverted).** Tried in `sdkconfig.defaults`:
+  `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y`, `CONFIG_LWIP_UDP_RECVMBOX_SIZE=32`
+  (default 6) and `CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32`. The robot
+  joined WiFi but hung in `activating`: it never sent a packet to the server.
+  The likely culprit is the WiFi/lwIP-in-PSRAM option. Flashed back the
+  previous firmware (copy in `/mnt/datos/stackchan-fw/backup/firmware-antes-udp32/`;
+  the failed build is in `.../firmware-udp32-fallido/`).
+  **If you try again**, change only `CONFIG_LWIP_UDP_RECVMBOX_SIZE` (it costs
+  a few hundred bytes of internal RAM). Remember that `sdkconfig` is not in
+  git and keeps old values, including the deprecated aliases
+  (`CONFIG_UDP_RECVMBOX_SIZE`): delete them so the defaults take effect, then
+  check `build/config/sdkconfig.h`.
+- **Moving the decode queue to PSRAM** would not help: the "wrong sequence"
+  errors mean packets never reached that queue (20 packets, 1.2 s, never full
+  with a pre-buffer of 2).

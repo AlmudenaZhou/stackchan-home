@@ -46,6 +46,7 @@ services:
       - /opt/ia/xiaozhi/parches/plugin_executor.py:/opt/xiaozhi-esp32-server/core/providers/tools/server_plugins/plugin_executor.py:ro
       - /opt/ia/xiaozhi/parches/fecha_hoy.py:/opt/xiaozhi-esp32-server/plugins_func/functions/fecha_hoy.py:ro
       - /opt/ia/xiaozhi/parches/sendAudioHandle.py:/opt/xiaozhi-esp32-server/core/handle/sendAudioHandle.py:ro
+      - /opt/ia/xiaozhi/parches/helloHandle.py:/opt/xiaozhi-esp32-server/core/handle/helloHandle.py:ro
     ports:
       - "8000:8000"
       - "8003:8003"
@@ -66,6 +67,7 @@ services:
       - /opt/ia/xiaozhi/parches/plugin_executor.py:/opt/xiaozhi-esp32-server/core/providers/tools/server_plugins/plugin_executor.py:ro
       - /opt/ia/xiaozhi/parches/fecha_hoy.py:/opt/xiaozhi-esp32-server/plugins_func/functions/fecha_hoy.py:ro
       - /opt/ia/xiaozhi/parches/sendAudioHandle.py:/opt/xiaozhi-esp32-server/core/handle/sendAudioHandle.py:ro
+      - /opt/ia/xiaozhi/parches/helloHandle.py:/opt/xiaozhi-esp32-server/core/handle/helloHandle.py:ro
     ports:
       - "8010:8000"
       - "8013:8003"
