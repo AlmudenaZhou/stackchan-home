@@ -39,7 +39,7 @@ selected_module:
 Intent:
   function_call:
     type: function_call
-    functions: []
+    functions: [fecha_hoy]  # parche homelab
 ASR:
   OpenaiASR:
     type: openai

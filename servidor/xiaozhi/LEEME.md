@@ -81,3 +81,21 @@ ver", "subtitulos por", "thanks for watching"...; se comparan en minusculas, por
 subcadena) y lo apunta en el registro como "frase inventada descartada". Se
 configura en ASR.OpenaiASR con vad_filter: false o frases_falsas: [...]. Copia
 anterior en la VM: parches/asr_openai.py.antes-vad. Script: parche_vad.py.
+
+## Cache del prompt de Ollama (4 de diciembre de 2026)
+
+Leer el prompt (~2 200 tokens) le cuesta a la GTX 1660 Super unos 10 s (~220 tokens/s;
+medido, y no mejora sin flash attention). Por eso el prompt no debe cambiar entre llamadas:
+
+- parches/connection.py: no anade la herramienta virtual direct_answer. Antes iba solo en
+  la primera llamada, asi que la segunda (tras usar una herramienta) cambiaba la lista de
+  herramientas y perdia la cache: ~10 s en cada pregunta con herramienta.
+- parches/plugin_executor.py: get_lunar deja de ser obligatoria (prompt mas corto).
+- parches/fecha_hoy.py: herramienta nueva con la fecha de hoy (Europe/Madrid); la plantilla
+  ya no lleva {{today_date}} ni {{today_weekday}}, asi que el prompt no cambia al cambiar de
+  dia. Va en Intent.function_call.functions: [fecha_hoy].
+
+Script: parches/cambios_cache.py (prueba en seco; --aplicar guarda copias *.antes-cache).
+Para deshacer en la VM: restaurar compose.yaml, .config.yaml, plantilla-es.txt y
+generar-en.py desde sus *.antes-cache, generar-en.py --aplicar y docker compose up -d
+xiaozhi xiaozhi-en. Al actualizar xiaozhi, rehacer los .orig.py y revisar los .diff.

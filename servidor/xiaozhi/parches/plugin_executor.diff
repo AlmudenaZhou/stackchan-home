@@ -1,0 +1,11 @@
+--- plugin_executor.orig.py	2026-12-04 13:34:39.113696690 +0100
++++ plugin_executor.py	2026-12-04 13:34:39.113696690 +0100
+@@ -100,7 +100,7 @@
+         tools = {}
+ 
+         # 获取必要的函数
+-        necessary_functions = ["handle_exit_intent", "get_lunar"]
++        necessary_functions = ["handle_exit_intent"]  # parche homelab: sin get_lunar
+ 
+         # 获取配置中的函数
+         config_functions = self.config["Intent"][

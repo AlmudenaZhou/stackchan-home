@@ -1,0 +1,11 @@
+--- connection.orig.py	2026-12-04 13:34:39.113696690 +0100
++++ connection.py	2026-12-04 13:34:39.113696690 +0100
+@@ -1104,7 +1104,7 @@
+             # 仅在第一层调用时注入 direct_answer 虚拟工具
+             # 递归调用（depth>0）不注入，避免模型在生成文本回复时再次调 direct_answer 导致循环
+             if functions is not None and depth == 0:
+-                functions.append(DIRECT_ANSWER_TOOL)
++                pass  # parche homelab: sin direct_answer, misma lista de herramientas en cada llamada (cache de Ollama)
+ 
+         response_message = []
+ 

@@ -42,6 +42,9 @@ services:
       - /opt/ia/xiaozhi/data:/opt/xiaozhi-esp32-server/data
       - /opt/ia/xiaozhi/tmp:/opt/xiaozhi-esp32-server/tmp
       - /opt/ia/xiaozhi/parches/asr_openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py:ro
+      - /opt/ia/xiaozhi/parches/connection.py:/opt/xiaozhi-esp32-server/core/connection.py:ro
+      - /opt/ia/xiaozhi/parches/plugin_executor.py:/opt/xiaozhi-esp32-server/core/providers/tools/server_plugins/plugin_executor.py:ro
+      - /opt/ia/xiaozhi/parches/fecha_hoy.py:/opt/xiaozhi-esp32-server/plugins_func/functions/fecha_hoy.py:ro
       - /opt/ia/xiaozhi/parches/sendAudioHandle.py:/opt/xiaozhi-esp32-server/core/handle/sendAudioHandle.py:ro
     ports:
       - "8000:8000"
@@ -59,6 +62,9 @@ services:
       - /opt/ia/xiaozhi-en/data:/opt/xiaozhi-esp32-server/data
       - /opt/ia/xiaozhi-en/tmp:/opt/xiaozhi-esp32-server/tmp
       - /opt/ia/xiaozhi/parches/asr_openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py:ro
+      - /opt/ia/xiaozhi/parches/connection.py:/opt/xiaozhi-esp32-server/core/connection.py:ro
+      - /opt/ia/xiaozhi/parches/plugin_executor.py:/opt/xiaozhi-esp32-server/core/providers/tools/server_plugins/plugin_executor.py:ro
+      - /opt/ia/xiaozhi/parches/fecha_hoy.py:/opt/xiaozhi-esp32-server/plugins_func/functions/fecha_hoy.py:ro
       - /opt/ia/xiaozhi/parches/sendAudioHandle.py:/opt/xiaozhi-esp32-server/core/handle/sendAudioHandle.py:ro
     ports:
       - "8010:8000"
