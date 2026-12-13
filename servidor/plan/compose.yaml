@@ -17,6 +17,7 @@ services:
     environment:
       TZ: Europe/Madrid
       VENTANA_LABORABLE: "08:00-18:00"   # avisos automáticos los días laborables en casa
+      COMIDA: "13:30-16:00"              # pausa sin avisos los días en casa; un «Away» de Outlook que la toque la sustituye
       DIAS_OFICINA: "1,2"                # 0 = lunes; martes y miércoles en la oficina
       PERSONAL_FILTRO: ""                # vacío = todos los eventos del calendario personal
       INTERVALO: "600"

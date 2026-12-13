@@ -56,6 +56,7 @@ ICS_TRABAJO_FILE = env("ICS_TRABAJO_FILE", "/run/secrets/ics_trabajo")
 ICS_PERSONAL_FILE = env("ICS_PERSONAL_FILE", "/run/secrets/ics_personal")
 PERSONAL_FILTRO = env("PERSONAL_FILTRO", "")
 VENTANA_LABORABLE = env("VENTANA_LABORABLE", "08:00-18:00")
+COMIDA = env("COMIDA", "13:30-16:00")                    # pausa por defecto los días en casa; "" = sin pausa
 DIAS_LABORABLES = env("DIAS_LABORABLES", "0,1,2,3,4")   # 0 = lunes
 DIAS_OFICINA = env("DIAS_OFICINA", "1,2")               # martes y miércoles
 CACHE_MAX_DIAS = int(env("CACHE_MAX_DIAS", "14"))
@@ -164,9 +165,17 @@ def es_todo_el_dia(ev):
 
 
 def bloques_trabajo(datos, fecha):
-    """Reuniones (franjas ocupadas) y si hay ausencia de todo el día."""
+    """Reuniones, pausas y si hay ausencia de todo el día.
+
+    - Ocupado o provisional (Busy, Tentative): reunión. Silencio durante, set
+      suave antes y mini set al terminar.
+    - Ausente (Away / OOF) con hora: pausa (comida, salir). Sin avisos ni
+      antes, ni durante, ni después; al volver, el contador de rato sentada
+      empieza de cero.
+    - Ausente todo el día: día sin avisos de trabajo (vacaciones).
+    """
     ini_dia, eventos = eventos_del_dia(datos, fecha)
-    bloques, ausencia = [], False
+    reuniones, pausas, ausencia = [], [], False
     for ev in eventos:
         if str(ev.get("STATUS", "")).upper() == "CANCELLED":
             continue
@@ -181,8 +190,30 @@ def bloques_trabajo(datos, fecha):
         a = a_minutos(ev.get("DTSTART").dt, ini_dia)
         b = a_minutos(ev.get("DTEND").dt if ev.get("DTEND") else ev.get("DTSTART").dt, ini_dia)
         if b > a:
-            bloques.append((a, b))
-    return unir(bloques), ausencia
+            (pausas if estado == "OOF" else reuniones).append((a, b))
+    pausas = unir(pausas)
+    reuniones = restar(unir(reuniones), pausas)
+    return reuniones, pausas, ausencia
+
+
+def restar(bloques, quitar):
+    """Quita de cada bloque los trozos que caen en 'quitar'."""
+    res = []
+    for a, b in bloques:
+        trozos = [(a, b)]
+        for qa, qb in quitar:
+            nuevos = []
+            for x, y in trozos:
+                if qb <= x or qa >= y:
+                    nuevos.append((x, y))
+                    continue
+                if x < qa:
+                    nuevos.append((x, qa))
+                if qb < y:
+                    nuevos.append((qb, y))
+            trozos = nuevos
+        res.extend(trozos)
+    return unir(res)
 
 
 def bloques_personal(datos, fecha):
@@ -311,6 +342,13 @@ class Textos:
         f = self._elige(minuto, "cinta", frases)
         return limitar(f.format(libre=libre, min=minutos))
 
+    def vuelta_pausa(self, minuto):
+        intro = self._elige(minuto, "vuelta", [
+            "De vuelta a la mesa. Antes de sentarte:",
+            "Fin de la pausa. Mini set:",
+        ])
+        return limitar(f"{intro} {self._set(self.normales, minuto)}")
+
     def levantarse(self, minuto):
         return limitar(self._elige(minuto, "lev", [
             "Levántate y camina un minuto.",
@@ -323,7 +361,7 @@ def limitar(texto):
     return texto if len(texto) < MAX_TEXTO else texto[:MAX_TEXTO - 2].rstrip() + "…"
 
 
-def calcular_avisos(fecha, ventanas, reuniones, textos):
+def calcular_avisos(fecha, ventanas, reuniones, textos, pausas=()):
     """Barre el día minuto a minuto y aplica las reglas."""
     activo = [False] * 1440
     for a, b in ventanas:
@@ -335,6 +373,7 @@ def calcular_avisos(fecha, ventanas, reuniones, textos):
             en_reunion[t] = True
     inicios = sorted(a for a, _ in reuniones)
     finales = {b for _, b in reuniones}
+    fin_pausas = {b for _, b in pausas}
     fin_ventana = {}
     for a, b in ventanas:
         for t in range(a, min(b, 1440)):
@@ -365,6 +404,9 @@ def calcular_avisos(fecha, ventanas, reuniones, textos):
 
         if prox is not None and prox - t == AVISO_ANTES and separado and t - ultimo_mov >= 20:
             anadir(t, "movilidad", textos.antes_reunion(t))
+            ultimo_mov = t + DURACION_SET
+        elif t in fin_pausas and separado and libre >= HUECO_SET:
+            anadir(t, "movilidad", textos.vuelta_pausa(t))   # al volver de la comida
             ultimo_mov = t + DURACION_SET
         elif t in finales and separado:
             if libre >= 10:
@@ -397,11 +439,11 @@ def generar(fecha, args):
     en_casa, motivo = dia_en_casa(fecha)
     resumen = [f"{fecha.isoformat()}: {motivo}"]
 
-    reuniones, ausencia = [], False
+    reuniones, pausas, ausencia = [], [], False
     datos, origen = obtener_ics("trabajo", ICS_TRABAJO_FILE, args.ics_trabajo, args.prueba)
     resumen.append(f"calendario de trabajo: {origen}")
     if datos:
-        reuniones, ausencia = bloques_trabajo(datos, fecha)
+        reuniones, pausas, ausencia = bloques_trabajo(datos, fecha)
     elif en_casa:
         # Sin saber cuándo hay reuniones no se escribe nada: el robot sigue con
         # lo que tenga (fichero manual o sus avisos de serie).
@@ -421,18 +463,30 @@ def generar(fecha, args):
     if en_casa:
         a, b = VENTANA_LABORABLE.split("-")
         ventanas.append((hm(a), hm(b)))
+    if en_casa and COMIDA:
+        # Pausa de la comida por defecto, salvo que ese día haya un «Away» que
+        # la toque: entonces mandan los «Away» de Outlook.
+        ca, cb = (hm(x) for x in COMIDA.split("-"))
+        if not any(a < cb and b > ca for a, b in pausas):
+            pausas = unir(pausas + [(ca, cb)])
+            reuniones = restar(reuniones, [(ca, cb)])
+            resumen.append(f"comida por defecto: {COMIDA}")
+        else:
+            resumen.append("comida: la marca un «Away» de Outlook")
     ventanas = unir(ventanas + personales)
     if not en_casa:
-        reuniones = []  # en la oficina o de vacaciones, las reuniones de trabajo no cuentan
+        reuniones, pausas = [], []  # en la oficina o de vacaciones, el calendario de trabajo no cuenta
+    ventanas = restar(ventanas, pausas)  # las pausas mandan, también sobre «Mesa»
 
     textos = Textos(SETS, fecha)
-    avisos = calcular_avisos(fecha, ventanas, reuniones, textos)
+    avisos = calcular_avisos(fecha, ventanas, reuniones, textos, pausas)
     plan = {"fecha": fecha.isoformat()}
     if reuniones:
         plan["silencio"] = franjas_silencio(reuniones)
     plan["avisos"] = avisos
     resumen.append("ventanas: " + (", ".join(f"{fmt(a)}-{fmt(b)}" for a, b in ventanas) or "ninguna"))
     resumen.append("reuniones: " + (", ".join(f"{fmt(a)}-{fmt(b)}" for a, b in reuniones) or "ninguna"))
+    resumen.append("pausas: " + (", ".join(f"{fmt(a)}-{fmt(b)}" for a, b in pausas) or "ninguna"))
     resumen.append(f"avisos: {len(avisos)}")
     return plan, resumen
 
