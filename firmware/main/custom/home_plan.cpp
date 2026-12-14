@@ -90,6 +90,7 @@ struct Estado {
 
 static Estado _estado;
 static bool silencio_manual();
+static int dia_num();
 static int fin_franja_actual();
 static bool en_silencio();
 // Tecla M dentro de una franja: la franja queda anulada hasta su fin (solo esa).
@@ -111,6 +112,12 @@ static uint32_t _press_tick  = 0;
 // Silencio manual (tecla M de la Cardputer). Fin en esp_timer_get_time(); 0 = sin silencio.
 // Solo en memoria: si el robot se reinicia, vuelve a tener voz.
 static std::atomic<int64_t> _silencio_fin_us{0};
+// Con hora válida, la tecla M silencia 60 minutos, alargados hasta el final de las
+// reuniones (franjas) que estén en curso o empiecen en ese rato, encadenadas. Se guarda
+// el día (AAAAMMDD) y el minuto de fin (hora de Madrid, como mucho 24:00). Sin hora
+// válida se usa _silencio_fin_us (60 min), que no depende del reloj.
+static std::atomic<int> _silencio_dia{0};
+static std::atomic<int> _silencio_hasta_min{-1};
 static std::atomic<bool> _silencio_visible{false};  // lo que debe enseñar el indicador
 static std::atomic<bool> _indicador_vivo{false};    // el indicador está en pantalla
 
@@ -491,6 +498,8 @@ static void mostrar_resumen()
 
 static bool silencio_manual()
 {
+    const int d = _silencio_dia.load();
+    if (d != 0 && hora_valida() && d == dia_num() && minuto_actual() < _silencio_hasta_min.load()) return true;
     int64_t fin = _silencio_fin_us.load();
     return fin > 0 && esp_timer_get_time() < fin;
 }
@@ -531,6 +540,29 @@ static bool en_silencio()
     return silencio_manual() || (fin_franja_actual() >= 0 && !franja_anulada());
 }
 
+// Fin del silencio de la tecla M pulsada ahora: 60 minutos, alargados hasta el final de
+// las franjas de hoy que se solapen con ese rato (también las que empiezan dentro).
+static int fin_silencio_tecla(int ahora)
+{
+    int fin         = ahora + 60;
+    std::string dia = hoy();
+    xSemaphoreTake(_mutex, portMAX_DELAY);
+    if (_estado.fechaAvisos == dia) {
+        bool cambio = true;
+        while (cambio) {
+            cambio = false;
+            for (auto& f : _estado.silencio) {
+                if (f.first < fin && f.second > ahora && f.second > fin) {
+                    fin    = f.second;
+                    cambio = true;
+                }
+            }
+        }
+    }
+    xSemaphoreGive(_mutex);
+    return std::min(fin, 24 * 60);
+}
+
 static std::string hhmm_local(int64_t utc)
 {
     time_t t = static_cast<time_t>(utc + desfase(utc));
@@ -545,6 +577,13 @@ static std::string hhmm_local(int64_t utc)
 // o "SCH1 OK VOZ". Manda el silencio manual; si no lo hay, el de una franja.
 static std::string estado_silencio()
 {
+    const int d = _silencio_dia.load();
+    const int hm = _silencio_hasta_min.load();
+    if (d != 0 && hora_valida() && d == dia_num() && minuto_actual() < hm) {
+        char b[24];
+        snprintf(b, sizeof(b), "SCH1 OK SIL %02d:%02d", (hm / 60) % 24, hm % 60);
+        return b;
+    }
     int64_t fin   = _silencio_fin_us.load();
     int64_t ahora = esp_timer_get_time();
     if (fin > ahora) {
@@ -575,7 +614,8 @@ static void actualizar_indicador()
 #if CONFIG_STACKCHAN_HOME_SILENCIO_ESPNOW
 // ESP-NOW directo con la Cardputer (homelab-monitor, tecla M). Solo se aceptan mensajes de
 // CONFIG_STACKCHAN_HOME_CARDPUTER_MAC. Mensajes (texto ASCII, sin terminador, <= 32 bytes):
-//   "SCH1 SIL <min>" (1-480): silencio durante esos minutos
+//   "SCH1 SIL <min>" (1-480): silencio 60 min, alargado hasta el final de las reuniones
+//                            de ese rato (los minutos pedidos solo valen si no hay hora)
 //   "SCH1 VOZ": quitar el silencio manual
 //   "SCH1 EST": solo preguntar el estado
 // El robot contesta siempre con estado_silencio(). Cualquier otro mensaje se ignora.
@@ -622,11 +662,20 @@ static void atender_now(const MensajeNow& m)
     if (std::strncmp(t, "SIL ", 4) == 0) {
         int minutos = std::atoi(t + 4);
         if (minutos < 1 || minutos > 480) return;
-        _silencio_fin_us   = esp_timer_get_time() + static_cast<int64_t>(minutos) * 60 * 1000000;
         _voz_forzada_hasta = -1;  // el silencio manual manda sobre una franja anulada
-        mclog::tagInfo(_tag, "silencio manual {} min (Cardputer)", minutos);
+        if (hora_valida()) {
+            const int hm        = fin_silencio_tecla(minuto_actual());
+            _silencio_hasta_min = hm;
+            _silencio_dia       = dia_num();
+            _silencio_fin_us    = 0;
+            mclog::tagInfo(_tag, "silencio manual hasta {:02d}:{:02d} (Cardputer)", (hm / 60) % 24, hm % 60);
+        } else {
+            _silencio_fin_us = esp_timer_get_time() + static_cast<int64_t>(minutos) * 60 * 1000000;
+            mclog::tagInfo(_tag, "silencio manual {} min (Cardputer, sin hora)", minutos);
+        }
     } else if (std::strcmp(t, "VOZ") == 0) {
         _silencio_fin_us = 0;
+        _silencio_dia    = 0;
         mclog::tagInfo(_tag, "silencio manual quitado (Cardputer)");
         // Dentro de una franja: la reunión ha acabado antes. Se anula la franja hasta su
         // fin y se adelanta el aviso de fin de reunión (o un mini set al azar).
@@ -765,14 +814,65 @@ static void aplicar_silencio_total()
 }
 #endif
 
-// Mini sets de reserva para cuando una reunión acaba antes y no tiene aviso propio.
-static const char* const kSetsReserva[] = {
-    "Reunión terminada. A moverse: 10 sentadillas y 10 círculos de hombros.",
-    "Reunión terminada. Arriba: 30 segundos de marcha en el sitio y estira los brazos.",
-    "Reunión terminada. Estira la espalda: 5 gatos-vaca y 10 elevaciones de talones.",
-    "Reunión terminada. Mini set: 5 zancadas por pierna y 10 rotaciones de cadera.",
-    "Reunión terminada. Levántate: 10 sentadillas y 20 segundos de plancha.",
+// Catálogo de mini sets: copia de servidor/plan/sets.json (14 de diciembre). Se usan
+// cuando una reunión acaba antes y no tiene aviso propio, y en self.robot.set_aleatorio.
+// Si cambia sets.json, actualizarlo aquí también.
+struct MiniSet {
+    const char* texto;
+    bool suave;  // para justo antes de una reunión
 };
+static const MiniSet kSets[] = {
+    {"8 sentadillas con codo a la rodilla contraria, 5 zancadas con giro de tronco por lado y 10 círculos de hombros.", false},
+    {"El mejor estiramiento del mundo, 4 por lado; 30 segundos en sentadilla profunda y 8 sentadillas con los brazos arriba.", false},
+    {"5 sentadillas laterales por lado, 10 bisagras de cadera con la espalda recta y 10 aperturas de pecho.", false},
+    {"5 gusanos hasta plancha, 5 zancadas spiderman por lado y 30 segundos de sentadilla profunda.", false},
+    {"En el suelo: 8 gato-vaca, 5 enhebrar la aguja por lado y 6 cambios de cadera noventa-noventa.", false},
+    {"20 segundos en bestia, 6 pasos de bestia a cangrejo alternando lados y 4 cangrejos con alcance por lado.", false},
+    {"8 saltos de rana, 6 pasos de simio por lado y 30 segundos de sentadilla profunda balanceándote.", false},
+    {"Desde bestia, 6 pasos de pierna por debajo por lado, 5 escorpiones en plancha por lado y gateo de oso: 4 pasos adelante y 4 atrás, dos veces.", false},
+    {"5 veces: sentadilla, manos al suelo, salto a plancha y vuelta arriba. Luego 4 planchas con rotación y 3 zancadas con giro por lado.", false},
+    {"10 elevaciones de talones, 6 codo a rodilla de pie por lado, 10 giros de tronco suaves y 5 sentadillas lentas.", true},
+    {"10 círculos de hombros, 8 sentadillas lentas, 5 bisagras de cadera y 30 segundos de respiración tranquila.", true},
+};
+static constexpr size_t kNumSets = sizeof(kSets) / sizeof(kSets[0]);
+
+// Un set al azar; con suave = true, solo de los suaves.
+static const char* set_al_azar(bool suave)
+{
+    size_t n = 0;
+    for (auto& m : kSets) n += (m.suave == suave);
+    size_t k = esp_random() % n;
+    for (auto& m : kSets) {
+        if (m.suave != suave) continue;
+        if (k-- == 0) return m.texto;
+    }
+    return kSets[0].texto;
+}
+
+// El aviso de ejercicio más reciente de hoy cuya hora ya ha pasado (se dijera o no).
+static bool ultimo_ejercicio(Aviso& out)
+{
+    if (!hora_valida()) return false;
+    const int ahora       = minuto_actual();
+    const std::string dia = hoy();
+    bool hay              = false;
+    xSemaphoreTake(_mutex, portMAX_DELAY);
+    std::vector<Aviso>* lista = nullptr;
+    if (_estado.fechaAvisos == dia && _estado.avisosPropios) {
+        lista = &_estado.avisos;
+    } else {
+        generar_por_defecto(dia);
+        lista = &_estado.porDefecto;
+    }
+    for (auto& v : *lista) {
+        if (v.minuto <= ahora && (!hay || v.minuto >= out.minuto)) {
+            out = v;
+            hay = true;
+        }
+    }
+    xSemaphoreGive(_mutex);
+    return hay;
+}
 
 // Tecla M dentro de una franja: dice ya el aviso de fin de esa reunión (el primero
 // pendiente entre ahora y el fin de la franja más 10 minutos) o, si no hay, un mini set.
@@ -805,7 +905,7 @@ static void adelantar_fin_reunion()
     if (!hay) {
         a.minuto = ahora;
         a.tipo   = "movilidad";
-        a.texto  = kSetsReserva[esp_random() % (sizeof(kSetsReserva) / sizeof(kSetsReserva[0]))];
+        a.texto  = std::string("Reunión terminada. A moverse: ") + set_al_azar(false);
     }
     mclog::tagInfo(_tag, "fin de reunión adelantado: {}", hay ? "aviso de fin de reunión" : "mini set de reserva");
     disparar_aviso(a, a.soloPantalla);
@@ -947,6 +1047,36 @@ void start()
         std::vector<Property>{}, [](const PropertyList&) -> ReturnValue {
             _pedir_resumen = true;
             return std::string("Hecho: el robot ya lo está mostrando y leyendo. Responde solo «Aquí lo tienes».");
+        });
+
+    // Repetir el último ejercicio (por si no se pudo hacer a su hora).
+    McpServer::GetInstance().AddTool(
+        "self.robot.ultimo_ejercicio",
+        "Enseña en la pantalla del robot el último aviso de ejercicio de hoy (el más reciente cuya hora ya "
+        "pasó) y devuelve su texto. Úsala cuando el usuario pida repetir el último ejercicio, diga que no "
+        "pudo hacerlo o pregunte cuál era. Lee el texto devuelto tal cual, sin cambiar los números.",
+        std::vector<Property>{}, [](const PropertyList&) -> ReturnValue {
+            Aviso a;
+            if (!ultimo_ejercicio(a)) {
+                return std::string("Hoy todavía no ha habido ningún ejercicio. Díselo al usuario en una frase.");
+            }
+            mostrar("Último ejercicio", a.texto, 0xFFDF9A, 0x47330A, 5 * 60 * 1000);
+            char hhmm[16];
+            snprintf(hhmm, sizeof(hhmm), "%02d:%02d", a.minuto / 60, a.minuto % 60);
+            return std::string("Último ejercicio (") + hhmm + "), ya en pantalla. Léelo tal cual: " + a.texto;
+        });
+
+    // Un mini set nuevo al azar, del mismo catálogo que los avisos.
+    McpServer::GetInstance().AddTool(
+        "self.robot.set_aleatorio",
+        "Enseña en la pantalla del robot un mini set de ejercicio elegido al azar y devuelve su texto. "
+        "Úsala cuando el usuario pida un ejercicio, un set, moverse un poco o algo para estirar. Con "
+        "suave = true elige uno suave (por ejemplo, si va a entrar en una reunión). Lee el texto tal cual.",
+        PropertyList({Property("suave", kPropertyTypeBoolean, false)}), [](const PropertyList& props) -> ReturnValue {
+            const bool suave  = props["suave"].value<bool>();
+            const char* texto = set_al_azar(suave);
+            mostrar(suave ? "Set suave" : "Set al azar", texto, 0xFFDF9A, 0x47330A, 5 * 60 * 1000);
+            return std::string("Set ya en pantalla. Léelo tal cual: ") + texto;
         });
 
     // Hora local para el LLM: el servidor no la pone en el prompt para no romper la caché de Ollama.

@@ -1114,7 +1114,8 @@ config STACKCHAN_HOME_SILENCIO_ESPNOW
     default y
     depends on STACKCHAN_HOME_ENABLE
     help
-        La tecla M de homelab-monitor silencia los avisos 60 minutos o lo quita.
+        La tecla M de homelab-monitor silencia el robot 60 minutos (o hasta el
+        final de las reuniones de ese rato) o lo quita.
         Solo se aceptan mensajes de la MAC de abajo. Ver claude/stackchan-silencio.md.
 
 config STACKCHAN_HOME_SILENCIO_TOTAL
