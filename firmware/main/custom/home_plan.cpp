@@ -58,6 +58,8 @@
 #include <ctime>
 #include <string>
 #include <vector>
+#include <functional>
+#include <mutex>
 
 namespace home {
 
@@ -100,6 +102,11 @@ static std::atomic<int> _voz_forzada_hasta{-1};
 static std::atomic<bool> _fin_reunion_ya{false};  // adelantar el aviso de fin de reunión
 static SemaphoreHandle_t _mutex = nullptr;
 static std::atomic<bool> _pedir_resumen{false};
+// Botones de la tarjeta de aviso: «Cancelar» corta la voz, y cada respuesta
+// (hecho, cancelado, sin_respuesta) se apunta con un GET a /registro/... del nginx.
+static std::atomic<bool> _voz_cortada{false};
+static std::mutex _registros_mutex;
+static std::vector<std::string> _registros;
 
 // Hora propia: la da el servidor de casa (/hora) y se cuenta con el temporizador
 // monotónico del chip. El reloj del sistema no sirve: el firmware de fábrica lo
@@ -395,11 +402,11 @@ static void generar_por_defecto(const std::string& dia)
 /* -------------------------------------------------------------------------- */
 
 static void mostrar(std::string_view titulo, std::string_view texto, uint32_t colorBg, uint32_t colorTexto,
-                    uint32_t autoCloseMs)
+                    uint32_t autoCloseMs, std::function<void(int)> alAccion = nullptr)
 {
     LvglLockGuard lock;
     auto& avatar = GetStackChan().avatar();
-    avatar.addDecorator(std::make_unique<CardView>(titulo, texto, colorBg, colorTexto, autoCloseMs));
+    avatar.addDecorator(std::make_unique<CardView>(titulo, texto, colorBg, colorTexto, autoCloseMs, std::move(alAccion)));
 }
 
 // Identificador del audio de un texto: FNV-1a de 64 bits en hexadecimal. El
@@ -425,6 +432,7 @@ static bool decir_local(const std::string& texto)
     std::string url = std::string(CONFIG_STACKCHAN_HOME_BASE_URL) + "/audio/" + id_audio(texto) + ".ogg";
     if (!http_get(url, ogg, 600 * 1024)) return false;
     mclog::tagInfo(_tag, "voz local: {} bytes", ogg.size());
+    if (_voz_cortada.load()) return true;  // «Cancelar» mientras se descargaba
     hal_bridge::app_play_sound(ogg);  // copia los datos: se puede liberar al volver
     return true;
 #else
@@ -445,12 +453,28 @@ static void decir_por_asistente(const std::string& texto)
 static void disparar_aviso(const Aviso& a, bool soloPantalla)
 {
     mclog::tagInfo(_tag, "aviso {}{}: {}", a.tipo, soloPantalla ? " (solo pantalla)" : "", a.texto);
-    mostrar("¡Toca moverse!", a.texto, 0xFFDF9A, 0x47330A, 5 * 60 * 1000);
+    _voz_cortada = false;
+    char hora[16];
+    snprintf(hora, sizeof(hora), "%02d:%02d", (a.minuto / 60) % 24, a.minuto % 60);
+    const std::string ruta = "/registro/@/" + hoy() + "/" + hora + "/" + id_audio(a.texto);
+    mostrar("¡Toca moverse!", a.texto, 0xFFDF9A, 0x47330A, 5 * 60 * 1000, [ruta](int accion) {
+        static const char* const kAcciones[] = {"hecho", "cancelado", "sin_respuesta"};
+        if (accion < 0 || accion > 2) return;
+        if (accion == 1) {
+            _voz_cortada = true;
+            Application::GetInstance().Schedule([]() { Application::GetInstance().GetAudioService().ResetDecoder(); });
+        }
+        std::string r = ruta;
+        r.replace(r.find('@'), 1, kAcciones[accion]);
+        std::lock_guard<std::mutex> l(_registros_mutex);
+        if (_registros.size() < 16) _registros.push_back(std::move(r));
+    });
     if (soloPantalla) return;  // sin sonido ni voz
     hal_bridge::app_play_sound(OGG_NEW_NOTIFICATION);
     if (decir_local(a.texto)) return;
 #if CONFIG_STACKCHAN_HOME_VOZ_AVISOS
     vTaskDelay(pdMS_TO_TICKS(1500));  // que termine el sonido antes de hablar
+    if (_voz_cortada.load()) return;
     decir_por_asistente(a.texto);
 #endif
 }
@@ -798,7 +822,7 @@ static void aplicar_silencio_total()
 }
 #endif
 
-// Catálogo de mini sets: copia de servidor/plan/sets.json (14 de diciembre). Se usan
+// Catálogo de mini sets: copia de servidor/plan/sets.json (familias de Hybrid con los pasos de nivel.json del 14 de diciembre, 19:00). Se usan
 // cuando una reunión acaba antes y no tiene aviso propio, y en self.robot.set_aleatorio.
 // Si cambia sets.json, actualizarlo aquí también.
 struct MiniSet {
@@ -806,17 +830,17 @@ struct MiniSet {
     bool suave;  // para justo antes de una reunión
 };
 static const MiniSet kSets[] = {
-    {"8 sentadillas con codo a la rodilla contraria, 5 zancadas con giro de tronco por lado y 10 círculos de hombros.", false},
-    {"El mejor estiramiento del mundo, 4 por lado; 30 segundos en sentadilla profunda y 8 sentadillas con los brazos arriba.", false},
-    {"5 sentadillas laterales por lado, 10 bisagras de cadera con la espalda recta y 10 aperturas de pecho.", false},
-    {"5 gusanos hasta plancha, 5 zancadas spiderman por lado y 30 segundos de sentadilla profunda.", false},
-    {"En el suelo: 8 gato-vaca, 5 enhebrar la aguja por lado y 6 cambios de cadera noventa-noventa.", false},
-    {"20 segundos en bestia, 6 pasos de bestia a cangrejo alternando lados y 4 cangrejos con alcance por lado.", false},
-    {"8 saltos de rana, 6 pasos de simio por lado y 30 segundos de sentadilla profunda balanceándote.", false},
-    {"Desde bestia, 6 pasos de pierna por debajo por lado, 5 escorpiones en plancha por lado y gateo de oso: 4 pasos adelante y 4 atrás, dos veces.", false},
-    {"5 veces: sentadilla, manos al suelo, salto a plancha y vuelta arriba. Luego 4 planchas con rotación y 3 zancadas con giro por lado.", false},
-    {"10 elevaciones de talones, 6 codo a rodilla de pie por lado, 10 giros de tronco suaves y 5 sentadillas lentas.", true},
-    {"10 círculos de hombros, 8 sentadillas lentas, 5 bisagras de cadera y 30 segundos de respiración tranquila.", true},
+    {"8 flexiones en el suelo; 4 elevaciones de piernas colgada; 10 puentes rectos; y el mejor estiramiento del mundo, 2 por lado.", false},
+    {"20 segundos colgada de la barra; giro con piernas rectas, 15 s por lado; 6 pasos de bestia a cangrejo; y 4 zancadas spiderman por lado.", false},
+    {"6 retracciones de escápulas colgada; 20 segundos de hollow hold; 6 sentadillas con salto; y 20 segundos en sentadilla profunda.", false},
+    {"4 gusanos hasta plancha; gateo de oso, 4 pasos adelante y 4 atrás; 10 sentadillas completas; y paloma, 20 segundos por lado.", false},
+    {"8 flexiones en el suelo; giro con piernas rectas, 15 s por lado; 6 sentadillas con salto; y flexión hacia los pies, 20 segundos.", false},
+    {"20 segundos colgada de la barra; 20 segundos de hollow hold; 10 sentadillas completas; y pecho en el marco de la puerta, 20 segundos.", false},
+    {"6 retracciones de escápulas colgada; gateo de oso, 4 pasos adelante y 4 atrás; 10 puentes rectos; y postura del niño, 30 segundos.", false},
+    {"4 gusanos hasta plancha; 4 elevaciones de piernas colgada; 6 pasos de bestia a cangrejo; y 6 gato-vaca.", false},
+    {"20 segundos colgada de la barra; 6 bird dogs por lado; y 10 elevaciones de talones.", true},
+    {"10 flexiones en la pared; 10 giros de tronco suaves; y 5 sentadillas lentas.", true},
+    {"10 círculos de hombros; 6 dead bugs por lado; y 6 codo a rodilla de pie por lado.", true},
 };
 static constexpr size_t kNumSets = sizeof(kSets) / sizeof(kSets[0]);
 
@@ -968,6 +992,19 @@ static void tarea(void*)
         }
 
         if (_fin_reunion_ya.exchange(false)) adelantar_fin_reunion();
+        {
+            // Respuestas de los botones de la tarjeta, de una en una y sin reintentos.
+            std::vector<std::string> pendientes;
+            {
+                std::lock_guard<std::mutex> l(_registros_mutex);
+                pendientes.swap(_registros);
+            }
+            for (auto& r : pendientes) {
+                std::string cuerpo;
+                bool ok = http_get(std::string(CONFIG_STACKCHAN_HOME_BASE_URL) + r, cuerpo, 64);
+                mclog::tagInfo(_tag, "registro {}: {}", r, ok ? "apuntado" : "no se pudo");
+            }
+        }
 
         if (_pedir_resumen.exchange(false)) {
             // Como mucho un resumen cada 30 s, por si el sensor da falsos toques.

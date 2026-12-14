@@ -19,6 +19,7 @@ Uso:
   plan.py --prueba --fecha 2026-12-04 --ics-trabajo f.ics [--ics-personal g.ics]
   plan.py                          una pasada y escribe
   plan.py --bucle                  una pasada cada INTERVALO segundos
+  plan.py --progreso [DIAS]        qué se hizo según los botones del robot (7 días)
 """
 
 import argparse
@@ -51,6 +52,7 @@ def env(nombre, defecto):
 SALIDA = env("SALIDA", "/datos/avisos.json")
 DIAS_JSON = env("DIAS_JSON", "/datos/dias.json")
 ESTADO_DIR = env("ESTADO_DIR", "/estado")
+REGISTRO = env("REGISTRO", "/registro/registro.log")  # botones Hecho/Cancelar del robot (nginx)
 SETS = env("SETS", "/app/sets.json")
 NIVEL = env("NIVEL", "/datos/nivel.json")   # paso actual de cada familia (Hybrid Calisthenics)
 ICS_TRABAJO_FILE = env("ICS_TRABAJO_FILE", "/run/secrets/ics_trabajo")
@@ -631,6 +633,8 @@ def pasada(args):
 
     actual = leer(SALIDA)
     if actual == nuevo:
+        if not os.path.exists(os.path.join(ESTADO_DIR, "historial", f"{fecha.isoformat()}.json")):
+            guardar_historial(fecha, nuevo)
         return
     if actual is not None and huella(actual) != estado.get("huella"):
         try:
@@ -670,6 +674,54 @@ def guardar_historial(fecha, datos):
         log(f"no se pudo guardar el historial ({type(e).__name__})")
 
 
+def id_audio(texto):
+    """FNV-1a de 64 bits del texto, igual que el robot y Piper."""
+    h = 0xCBF29CE484222325
+    for b in texto.encode("utf-8"):
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+def progreso(dias):
+    """Qué se propuso (historial) y qué se respondió en el robot (registro de nginx)."""
+    respuestas = {}
+    try:
+        with open(REGISTRO, encoding="utf-8", errors="replace") as f:
+            for linea in f:
+                m = re.match(r"\S+ /registro/(hecho|cancelado|sin_respuesta)/"
+                             r"(\d{4}-\d\d-\d\d)/(\d\d:\d\d)/([0-9a-f]{16})$", linea.strip())
+                if m:
+                    respuestas[(m[2], m[3], m[4])] = m[1]  # si hay dos, manda la última
+    except FileNotFoundError:
+        print(f"(sin registro de respuestas en {REGISTRO})")
+    hoy = dt.datetime.now(MADRID).date()
+    total = {}
+    for i in range(dias - 1, -1, -1):
+        fecha = (hoy - dt.timedelta(days=i)).isoformat()
+        try:
+            with open(os.path.join(ESTADO_DIR, "historial", f"{fecha}.json"), encoding="utf-8") as f:
+                avisos = json.load(f).get("avisos", [])
+        except (FileNotFoundError, ValueError):
+            avisos = []
+        delDia = {k: v for k, v in respuestas.items() if k[0] == fecha}
+        if not avisos and not delDia:
+            continue
+        print(f"{fecha}:")
+        vistos = set()
+        for a in avisos:
+            clave = (fecha, a["hora"], id_audio(a["texto"]))
+            vistos.add(clave)
+            r = respuestas.get(clave, "-")
+            total[r] = total.get(r, 0) + 1
+            print(f"  {a['hora']}  {r:<13} {a['texto']}")
+        for clave, r in sorted(delDia.items()):
+            if clave not in vistos:
+                total[r] = total.get(r, 0) + 1
+                print(f"  {clave[1]}  {r:<13} (fuera del plan: set de reserva o avisos a mano)")
+    print("total: " + (", ".join(f"{k} {v}" for k, v in sorted(total.items())) or "nada")
+          + "   (- = sin respuesta apuntada: robot apagado, aviso saltado o firmware anterior)")
+
+
 def avisar_una_vez(clave, fecha, mensaje):
     """Escribe un mensaje en el registro una vez al día, no cada 10 minutos."""
     ruta = os.path.join(ESTADO_DIR, "estado.json")
@@ -695,7 +747,12 @@ def main():
     p.add_argument("--ics-trabajo", help="usar un fichero ICS local en vez del enlace")
     p.add_argument("--ics-personal", help="usar un fichero ICS local en vez del enlace")
     p.add_argument("--bucle", action="store_true", help=f"repetir cada {INTERVALO} s")
+    p.add_argument("--progreso", type=int, nargs="?", const=7, metavar="DIAS",
+                   help="enseña qué ejercicios se hicieron (botones del robot) en los últimos DIAS días (7)")
     args = p.parse_args()
+    if args.progreso:
+        progreso(args.progreso)
+        return
     if args.fecha and not args.prueba:
         p.error("--fecha solo se puede usar con --prueba")
 

@@ -27,6 +27,7 @@ services:
     volumes:
       - /mnt/datos/stackchan:/datos
       - /mnt/datos/stackchan-plan/estado:/estado
+      - /mnt/datos/stackchan-plan/registro:/registro:ro   # respuestas Hecho/Cancelar del robot (las escribe nginx)
       - /root/stackchan-plan/ics_trabajo:/run/secrets/ics_trabajo:ro
       - /root/stackchan-plan/ics_personal:/run/secrets/ics_personal:ro
     logging:

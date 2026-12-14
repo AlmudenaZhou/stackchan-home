@@ -62,3 +62,16 @@ rm -r /root/stackchan-plan /mnt/datos/stackchan-plan
 ```
 
 Y despublicar los calendarios (Outlook web: Settings → Calendar → Shared calendars → Unpublish; Google: Reset en la dirección secreta).
+
+## Qué ejercicios se han hecho (botones del robot)
+
+Desde el 14 de diciembre, la tarjeta de aviso del robot tiene dos botones, **Hecho** y **Cancelar** (Cancelar también corta la voz). Si no se toca, a los 5 minutos se cierra sola y cuenta como `sin_respuesta`. El robot lo apunta con un `GET /registro/<respuesta>/<fecha>/<hora>/<id>` al nginx, que solo escribe una línea en `/mnt/datos/stackchan-plan/registro/registro.log` (montado aquí en solo lectura). El plan de cada día queda en `estado/historial/AAAA-MM-DD.json`.
+
+Para verlo junto (CT 100, en `servidor/plan`):
+
+```
+docker compose run --rm plan python3 /app/plan.py --progreso      # últimos 7 días
+docker compose run --rm plan python3 /app/plan.py --progreso 30
+```
+
+Cada aviso sale con `hecho`, `cancelado`, `sin_respuesta` o `-` (no hay respuesta apuntada: robot apagado, aviso saltado o firmware anterior). El `id` es la huella FNV-1a del texto, la misma del audio de Piper.

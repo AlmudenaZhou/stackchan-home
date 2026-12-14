@@ -17,6 +17,7 @@
 #include <string_view>
 #include <memory>
 #include <atomic>
+#include <functional>
 
 LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
 
@@ -26,8 +27,8 @@ class CardView : public stackchan::avatar::Decorator {
 public:
     // autoCloseMs = 0 -> se queda hasta que se pulse OK.
     CardView(std::string_view title, std::string_view text, uint32_t colorBg, uint32_t colorText,
-             uint32_t autoCloseMs)
-        : _auto_close_ms(autoCloseMs), _created(GetHAL().millis())
+             uint32_t autoCloseMs, std::function<void(int)> alAccion = nullptr)
+        : _auto_close_ms(autoCloseMs), _created(GetHAL().millis()), _al_accion(std::move(alAccion))
     {
         _panel = std::make_unique<uitk::lvgl_cpp::Container>(lv_screen_active());
         _panel->setBgColor(lv_color_hex(0x000000));
@@ -70,24 +71,55 @@ public:
         _btn_ok->label().setTextFont(&BUILTIN_TEXT_FONT);
         _btn_ok->label().setTextColor(lv_color_hex(0x26206A));
         _btn_ok->label().setText("OK");
-        _btn_ok->onClick().connect([this]() { requestDestroy(); });
+        if (!_al_accion) {
+            _btn_ok->onClick().connect([this]() { requestDestroy(); });
+        } else {
+            // Tarjeta de aviso: «Hecho» y «Cancelar» en lugar de OK.
+            _btn_ok->setSize(148, 44);
+            _btn_ok->align(LV_ALIGN_CENTER, -78, 88);
+            _btn_ok->label().setText("Hecho");
+            _btn_ok->onClick().connect([this]() { _accion(0); });
+
+            _btn_no = std::make_unique<uitk::lvgl_cpp::Button>(_panel->get());
+            _btn_no->align(LV_ALIGN_CENTER, 78, 88);
+            _btn_no->setBgColor(lv_color_hex(0xF6C4C4));
+            _btn_no->setBorderWidth(0);
+            _btn_no->setShadowWidth(0);
+            _btn_no->setRadius(18);
+            _btn_no->setSize(148, 44);
+            _btn_no->label().setTextFont(&BUILTIN_TEXT_FONT);
+            _btn_no->label().setTextColor(lv_color_hex(0x26206A));
+            _btn_no->label().setText("Cancelar");
+            _btn_no->onClick().connect([this]() { _accion(1); });
+        }
     }
 
     void _update() override
     {
         if (_auto_close_ms > 0 && GetHAL().millis() - _created > _auto_close_ms) {
-            requestDestroy();
+            if (_al_accion) _accion(2); else requestDestroy();
         }
     }
 
 private:
     uint32_t _auto_close_ms;
     uint32_t _created;
+    std::function<void(int)> _al_accion;  // 0 hecho, 1 cancelado, 2 sin respuesta
+    bool _respondida = false;
     std::unique_ptr<uitk::lvgl_cpp::Container> _panel;
     std::unique_ptr<uitk::lvgl_cpp::Container> _card;
     std::unique_ptr<uitk::lvgl_cpp::Label> _title;
     std::unique_ptr<uitk::lvgl_cpp::Label> _msg;
     std::unique_ptr<uitk::lvgl_cpp::Button> _btn_ok;
+    std::unique_ptr<uitk::lvgl_cpp::Button> _btn_no;
+
+    void _accion(int a)
+    {
+        if (_respondida) return;
+        _respondida = true;
+        if (_al_accion) _al_accion(a);
+        requestDestroy();
+    }
 };
 
 // Indicador de silencio: una etiqueta pequeña arriba a la derecha de la cara. Se quita sola

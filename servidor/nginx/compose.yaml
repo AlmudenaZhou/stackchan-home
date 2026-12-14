@@ -10,3 +10,4 @@ services:
     volumes:
       - /mnt/datos/stackchan:/usr/share/nginx/html:ro
       - ./default.conf:/etc/nginx/conf.d/default.conf:ro
+      - /mnt/datos/stackchan-plan/registro:/var/log/registro
