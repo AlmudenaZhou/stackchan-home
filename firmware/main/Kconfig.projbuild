@@ -1117,6 +1117,16 @@ config STACKCHAN_HOME_SILENCIO_ESPNOW
         La tecla M de homelab-monitor silencia los avisos 60 minutos o lo quita.
         Solo se aceptan mensajes de la MAC de abajo. Ver claude/stackchan-silencio.md.
 
+config STACKCHAN_HOME_SILENCIO_TOTAL
+    bool "En silencio, el asistente tampoco escucha ni habla"
+    default y
+    depends on STACKCHAN_HOME_ENABLE
+    help
+        Durante una franja "silencio" de avisos.json (las reuniones) o el
+        silencio de la tecla M, el robot apaga la palabra de activación, cierra
+        cualquier conversación que se abra y el resumen sale solo en pantalla.
+        Al acabar el silencio, todo vuelve solo.
+
 config STACKCHAN_HOME_CARDPUTER_MAC
     string "MAC (WiFi STA) de la Cardputer que puede silenciar el robot"
     default ""

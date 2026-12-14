@@ -88,6 +88,8 @@ struct Estado {
 };
 
 static Estado _estado;
+static bool silencio_manual();
+static int fin_franja_actual();
 static SemaphoreHandle_t _mutex = nullptr;
 static std::atomic<bool> _pedir_resumen{false};
 
@@ -463,6 +465,9 @@ static void mostrar_resumen()
     for (int i = 0; i < 30 && !hal_bridge::is_xiaozhi_idle(); ++i) {
         vTaskDelay(pdMS_TO_TICKS(500));
     }
+#if CONFIG_STACKCHAN_HOME_SILENCIO_TOTAL
+    if (silencio_manual() || fin_franja_actual() >= 0) return;  // en silencio, solo en pantalla
+#endif
     if (decir_local(texto)) return;
 #if CONFIG_STACKCHAN_HOME_VOZ_RESUMEN
     decir_por_asistente(texto);
@@ -679,6 +684,51 @@ static void iniciar_espnow()
 }
 #endif
 
+#if CONFIG_STACKCHAN_HOME_SILENCIO_TOTAL
+// En silencio (franja de avisos.json o tecla M) el asistente tampoco escucha ni habla:
+// se apaga la palabra de activación y se cierra cualquier conversación que se abra
+// (un falso «Hi Stack-chan» con las voces de una reunión, un toque en la pantalla...).
+// El firmware vuelve a encender la palabra de activación cada vez que pasa a Idle, así
+// que se apaga otra vez en cada vuelta a Idle. Todo en la tarea principal (Schedule).
+static void aplicar_silencio_total()
+{
+    static bool apagada      = false;  // palabra de activación apagada por nosotros
+    static DeviceState antes = kDeviceStateUnknown;
+    const bool sil           = silencio_manual() || fin_franja_actual() >= 0;
+    auto& app                = Application::GetInstance();
+    const DeviceState st     = app.GetDeviceState();
+
+    if (sil) {
+        if (st == kDeviceStateIdle && (!apagada || antes != kDeviceStateIdle)) {
+            apagada = true;
+            app.Schedule([]() {
+                auto& a = Application::GetInstance();
+                if (a.GetDeviceState() == kDeviceStateIdle) a.GetAudioService().EnableWakeWordDetection(false);
+            });
+            mclog::tagInfo(_tag, "silencio: palabra de activación apagada");
+        } else if (st == kDeviceStateSpeaking || st == kDeviceStateListening) {
+            mclog::tagInfo(_tag, "silencio: cierro la conversación (estado {})", static_cast<int>(st));
+            app.Schedule([]() {
+                auto& a = Application::GetInstance();
+                if (a.GetDeviceState() == kDeviceStateSpeaking) {
+                    a.AbortSpeaking(kAbortReasonNone);  // pasa a escuchar; la vuelta siguiente la cierra
+                } else if (a.GetDeviceState() == kDeviceStateListening) {
+                    a.ToggleChatState();  // desde Listening cierra el canal de audio
+                }
+            });
+        }
+    } else if (apagada) {
+        apagada = false;
+        app.Schedule([]() {
+            auto& a = Application::GetInstance();
+            if (a.GetDeviceState() == kDeviceStateIdle) a.GetAudioService().EnableWakeWordDetection(true);
+        });
+        mclog::tagInfo(_tag, "fin del silencio: palabra de activación encendida");
+    }
+    antes = st;
+}
+#endif
+
 static void revisar_avisos()
 {
     std::string dia = hoy();
@@ -726,6 +776,9 @@ static void tarea(void*)
         iniciar_espnow();
 #endif
         actualizar_indicador();
+#if CONFIG_STACKCHAN_HOME_SILENCIO_TOTAL
+        aplicar_silencio_total();
+#endif
 
         uint32_t ahora_ms = GetHAL().millis();
         if (!hora_valida()) {
