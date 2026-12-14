@@ -758,7 +758,9 @@ static void iniciar_espnow()
     }
     _cola_now = xQueueCreate(4, sizeof(MensajeNow));
     // Pila en la PSRAM: la RAM interna hace falta para el TLS y el audio cifrado de la nube.
-    xTaskCreatePinnedToCoreWithCaps(tarea_now, "home_now", 4096, nullptr, 3, nullptr, 1, MALLOC_CAP_SPIRAM);
+    // 12 KB en la PSRAM: con 4 KB, la tecla M (fecha, franjas y registro con formato)
+    // desbordaba la pila y el robot se reiniciaba (14 de diciembre).
+    xTaskCreatePinnedToCoreWithCaps(tarea_now, "home_now", 12 * 1024, nullptr, 3, nullptr, 1, MALLOC_CAP_SPIRAM);
     esp_now_register_recv_cb(al_recibir_now);
     uint8_t mia[6] = {0};
     esp_wifi_get_mac(WIFI_IF_STA, mia);
@@ -771,46 +773,28 @@ static void iniciar_espnow()
 
 #if CONFIG_STACKCHAN_HOME_SILENCIO_TOTAL
 // En silencio (franja de avisos.json o tecla M) el asistente tampoco escucha ni habla:
-// se apaga la palabra de activación y se cierra cualquier conversación que se abra
-// (un falso «Hi Stack-chan» con las voces de una reunión, un toque en la pantalla...).
-// El firmware vuelve a encender la palabra de activación cada vez que pasa a Idle, así
-// que se apaga otra vez en cada vuelta a Idle. Todo en la tarea principal (Schedule).
+// se cierra cualquier conversación que se abra (un falso «Hi Stack-chan» con las voces
+// de una reunión, un toque en la pantalla...). Todo en la tarea principal (Schedule).
 static void aplicar_silencio_total()
 {
-    static bool apagada      = false;  // palabra de activación apagada por nosotros
-    static DeviceState antes = kDeviceStateUnknown;
-    const bool sil           = en_silencio();
-    auto& app                = Application::GetInstance();
-    const DeviceState st     = app.GetDeviceState();
-
-    if (sil) {
-        if (st == kDeviceStateIdle && (!apagada || antes != kDeviceStateIdle)) {
-            apagada = true;
-            app.Schedule([]() {
-                auto& a = Application::GetInstance();
-                if (a.GetDeviceState() == kDeviceStateIdle) a.GetAudioService().EnableWakeWordDetection(false);
-            });
-            mclog::tagInfo(_tag, "silencio: palabra de activación apagada");
-        } else if (st == kDeviceStateSpeaking || st == kDeviceStateListening) {
-            mclog::tagInfo(_tag, "silencio: cierro la conversación (estado {})", static_cast<int>(st));
-            app.Schedule([]() {
-                auto& a = Application::GetInstance();
-                if (a.GetDeviceState() == kDeviceStateSpeaking) {
-                    a.AbortSpeaking(kAbortReasonNone);  // pasa a escuchar; la vuelta siguiente la cierra
-                } else if (a.GetDeviceState() == kDeviceStateListening) {
-                    a.ToggleChatState();  // desde Listening cierra el canal de audio
-                }
-            });
-        }
-    } else if (apagada) {
-        apagada = false;
+    // No se apaga la palabra de activación: volver a encenderla reinicia el motor de
+    // audio y pide RAM interna, que va justísima (el 14 de diciembre el robot se
+    // reiniciaba al quitar el silencio). Si algo despierta al robot en silencio, se
+    // cierra la conversación en cuanto empieza.
+    if (!en_silencio()) return;
+    auto& app            = Application::GetInstance();
+    const DeviceState st = app.GetDeviceState();
+    if (st == kDeviceStateSpeaking || st == kDeviceStateListening) {
+        mclog::tagInfo(_tag, "silencio: cierro la conversación (estado {})", static_cast<int>(st));
         app.Schedule([]() {
             auto& a = Application::GetInstance();
-            if (a.GetDeviceState() == kDeviceStateIdle) a.GetAudioService().EnableWakeWordDetection(true);
+            if (a.GetDeviceState() == kDeviceStateSpeaking) {
+                a.AbortSpeaking(kAbortReasonNone);  // pasa a escuchar; la vuelta siguiente la cierra
+            } else if (a.GetDeviceState() == kDeviceStateListening) {
+                a.ToggleChatState();  // desde Listening cierra el canal de audio
+            }
         });
-        mclog::tagInfo(_tag, "fin del silencio: palabra de activación encendida");
     }
-    antes = st;
 }
 #endif
 
