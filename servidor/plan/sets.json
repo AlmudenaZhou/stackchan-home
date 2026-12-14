@@ -1,65 +1,96 @@
 {
-  "_nota": "Nivel suave: sin pesas, con barra, nada de flexiones difíciles. Cada mini set lleva un ejercicio de cada grupo, en este orden: brazos/espalda, abdomen, piernas y un estiramiento. Los «suaves» son para justo antes de una reunión. Cada línea, como mucho unas 45 letras.",
-  "grupos": {
-    "brazos": [
-      "8 flexiones en el suelo",
-      "4 gusanos hasta plancha",
-      "15 segundos colgada de la barra",
-      "6 retracciones de escápulas en la barra",
-      "5 fondos de tríceps en una silla",
-      "10 toques de hombro en plancha",
-      "10 círculos de brazos hacia atrás"
-    ],
-    "abdomen": [
-      "20 segundos de plancha",
-      "20 segundos de hollow hold",
-      "3 elevaciones de piernas colgada",
-      "6 dead bugs por lado",
-      "6 bird dogs por lado",
-      "10 escaladores lentos por pierna",
-      "15 segundos de superman",
-      "gateo de oso, 4 pasos adelante y 4 atrás",
-      "20 segundos en posición de bestia"
-    ],
-    "piernas": [
-      "10 sentadillas",
-      "6 sentadillas con salto",
-      "5 sentadillas laterales por lado",
-      "20 segundos de sentadilla en la pared",
-      "5 zancadas por pierna",
-      "6 subidas a la silla por pierna",
-      "6 puentes de glúteo a una pierna",
-      "15 elevaciones de talones",
-      "6 pasos de bestia a cangrejo"
-    ],
-    "estiramiento": [
-      "el mejor estiramiento del mundo, 2 por lado",
-      "4 zancadas spiderman por lado",
-      "20 segundos en sentadilla profunda",
-      "paloma, 20 segundos por lado",
-      "flexión hacia los pies, 20 segundos",
-      "pecho en el marco de la puerta, 20 segundos",
-      "postura del niño, 30 segundos",
-      "6 gato-vaca",
-      "3 enhebrar la aguja por lado",
-      "cuádriceps de pie, 20 segundos por lado"
-    ]
+  "_nota": "Mini sets en la línea de Hybrid Calisthenics. Cada familia es la escalera de pasos de su rutina (de más fácil a más difícil); el robot usa el paso en que estás (nivel.json en la carpeta stackchan; si no hay, «actual»), con pocas repeticiones: es un mini set entre reuniones, no el entreno. Subir de paso: cambiar nivel.json cuando en tus entrenos cumplas el nivel de Hybrid. Cada mini set: uno de «superior», uno de «abdomen», uno de «piernas» y un estiramiento. Cada texto, como mucho unas 45 letras.",
+  "familias": {
+    "flexiones": {
+      "grupo": "superior",
+      "actual": "completas",
+      "pasos": [
+        {"paso": "pared", "textos": ["12 flexiones en la pared"]},
+        {"paso": "inclinadas", "textos": ["10 flexiones inclinadas"]},
+        {"paso": "inclinadas avanzadas", "textos": ["10 flexiones inclinadas bajas"]},
+        {"paso": "rodillas", "textos": ["8 flexiones de rodillas"]},
+        {"paso": "completas", "textos": ["8 flexiones en el suelo"]},
+        {"paso": "estrechas", "textos": ["5 flexiones estrechas"]},
+        {"paso": "escalonadas", "textos": ["4 flexiones escalonadas por lado"]},
+        {"paso": "arqueras", "textos": ["3 flexiones arqueras por lado"]}
+      ]
+    },
+    "tracciones": {
+      "grupo": "superior",
+      "actual": "colgarse",
+      "pasos": [
+        {"paso": "colgarse", "textos": ["20 segundos colgada de la barra", "6 retracciones de escápulas colgada"]},
+        {"paso": "jackknife", "textos": ["5 dominadas jackknife"]},
+        {"paso": "completas", "textos": ["3 dominadas"]}
+      ]
+    },
+    "elevaciones": {
+      "grupo": "abdomen",
+      "actual": "piernas colgada",
+      "pasos": [
+        {"paso": "rodillas", "textos": ["10 elevaciones de rodillas tumbada"]},
+        {"paso": "piernas alternas", "textos": ["8 elevaciones de piernas alternas tumbada"]},
+        {"paso": "piernas", "textos": ["8 elevaciones de piernas tumbada"]},
+        {"paso": "rodillas colgada", "textos": ["6 elevaciones de rodillas colgada"]},
+        {"paso": "rodillas colgada avanzadas", "textos": ["6 elevaciones de rodillas colgada, altas"]},
+        {"paso": "piernas colgada", "textos": ["4 elevaciones de piernas colgada"]},
+        {"paso": "toes to bar", "textos": ["3 toes to bar"]}
+      ]
+    },
+    "giros": {
+      "grupo": "abdomen",
+      "actual": "piernas rectas",
+      "pasos": [
+        {"paso": "piernas rectas", "textos": ["giro con piernas rectas, 15 s por lado"]},
+        {"paso": "piernas dobladas", "textos": ["giro con piernas dobladas, 15 s por lado"]},
+        {"paso": "completo", "textos": ["giro completo, 15 s por lado"]}
+      ]
+    },
+    "sentadillas": {
+      "grupo": "piernas",
+      "actual": "completas",
+      "pasos": [
+        {"paso": "jackknife", "textos": ["10 sentadillas jackknife"]},
+        {"paso": "asistidas", "textos": ["10 sentadillas asistidas"]},
+        {"paso": "medias", "textos": ["10 medias sentadillas"]},
+        {"paso": "completas", "textos": ["10 sentadillas completas"]},
+        {"paso": "estrechas", "textos": ["8 sentadillas estrechas"]},
+        {"paso": "escalonadas de lado", "textos": ["5 sentadillas escalonadas de lado por lado"]},
+        {"paso": "escalonadas de frente", "textos": ["5 sentadillas escalonadas de frente por lado"]},
+        {"paso": "una pierna asistida", "textos": ["4 sentadillas a una pierna asistidas por lado"]}
+      ]
+    },
+    "puentes": {
+      "grupo": "piernas",
+      "actual": "rectos",
+      "pasos": [
+        {"paso": "gluteo", "textos": ["12 puentes de glúteo"]},
+        {"paso": "rectos", "textos": ["10 puentes rectos"]},
+        {"paso": "pared", "textos": ["5 puentes contra la pared"]},
+        {"paso": "inclinados", "textos": ["4 puentes inclinados"]}
+      ]
+    }
   },
+  "extras": {
+    "superior": ["4 gusanos hasta plancha"],
+    "abdomen": ["20 segundos de hollow hold", "gateo de oso, 4 pasos adelante y 4 atrás"],
+    "piernas": ["6 pasos de bestia a cangrejo", "6 sentadillas con salto"]
+  },
+  "estiramiento": [
+    "el mejor estiramiento del mundo, 2 por lado",
+    "4 zancadas spiderman por lado",
+    "20 segundos en sentadilla profunda",
+    "paloma, 20 segundos por lado",
+    "flexión hacia los pies, 20 segundos",
+    "pecho en el marco de la puerta, 20 segundos",
+    "postura del niño, 30 segundos",
+    "6 gato-vaca",
+    "3 enhebrar la aguja por lado",
+    "cuádriceps de pie, 20 segundos por lado"
+  ],
   "suaves": {
-    "brazos": [
-      "20 segundos colgada de la barra",
-      "10 flexiones contra la pared",
-      "10 círculos de hombros"
-    ],
-    "abdomen": [
-      "6 bird dogs por lado",
-      "10 giros de tronco suaves",
-      "6 dead bugs por lado"
-    ],
-    "piernas": [
-      "10 elevaciones de talones",
-      "5 sentadillas lentas",
-      "6 codo a rodilla de pie por lado"
-    ]
+    "superior": ["20 segundos colgada de la barra", "10 flexiones en la pared", "10 círculos de hombros"],
+    "abdomen": ["6 bird dogs por lado", "10 giros de tronco suaves", "6 dead bugs por lado"],
+    "piernas": ["10 elevaciones de talones", "5 sentadillas lentas", "6 codo a rodilla de pie por lado"]
   }
 }

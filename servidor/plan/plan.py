@@ -52,6 +52,7 @@ SALIDA = env("SALIDA", "/datos/avisos.json")
 DIAS_JSON = env("DIAS_JSON", "/datos/dias.json")
 ESTADO_DIR = env("ESTADO_DIR", "/estado")
 SETS = env("SETS", "/app/sets.json")
+NIVEL = env("NIVEL", "/datos/nivel.json")   # paso actual de cada familia (Hybrid Calisthenics)
 ICS_TRABAJO_FILE = env("ICS_TRABAJO_FILE", "/run/secrets/ics_trabajo")
 ICS_PERSONAL_FILE = env("ICS_PERSONAL_FILE", "/run/secrets/ics_personal")
 PERSONAL_FILTRO = env("PERSONAL_FILTRO", "")
@@ -285,21 +286,44 @@ def dia_en_casa(fecha):
 # ---------------------------------------------------------------- avisos
 
 class Textos:
-    """Cada mini set se compone con un ejercicio de cada grupo de sets.json.
+    """Cada mini set se compone con un ejercicio de cada grupo.
 
-    Normal: brazos/espalda + abdomen + piernas (fuerza o dinámico) + un
-    estiramiento. Suave (antes de una reunión): un ejercicio de cada grupo
-    suave. Dentro del día no se repite un ejercicio de un grupo hasta haber
-    usado todos los de ese grupo.
+    Las familias de Hybrid Calisthenics (flexiones, tracciones, sentadillas,
+    puentes, elevaciones y giros) usan el paso en que está la usuaria
+    (nivel.json; si no hay, el «actual» de sets.json) y se mezclan con unos
+    pocos extras. Normal: superior + abdomen + piernas + un estiramiento.
+    Suave (antes de una reunión): un ejercicio suave de cada grupo. En un
+    día no se repite un ejercicio de un grupo hasta haber usado todos.
     """
 
-    ORDEN = {"normal": ["brazos", "abdomen", "piernas", "estiramiento"],
-             "suave": ["brazos", "abdomen", "piernas"]}
+    ORDEN = {"normal": ["superior", "abdomen", "piernas", "estiramiento"],
+             "suave": ["superior", "abdomen", "piernas"]}
 
-    def __init__(self, fichero, fecha):
+    def __init__(self, fichero, fecha, fichero_nivel=None):
         with open(fichero, encoding="utf-8") as f:
             datos = json.load(f)
-        self.grupos = {"normal": datos["grupos"], "suave": datos.get("suaves") or datos["grupos"]}
+        self.problemas = []
+        nivel = {}
+        if fichero_nivel:
+            try:
+                with open(fichero_nivel, encoding="utf-8") as f:
+                    nivel = json.load(f)
+            except FileNotFoundError:
+                pass
+            except Exception as e:
+                self.problemas.append(f"nivel.json no es válido, se ignora ({type(e).__name__})")
+        normal = {g: list(l) for g, l in datos.get("extras", {}).items()}
+        normal["estiramiento"] = list(datos.get("estiramiento", []))
+        self.pasos = {}
+        for nombre, fam in datos.get("familias", {}).items():
+            pasos = {p["paso"]: p["textos"] for p in fam["pasos"]}
+            paso = nivel.get(nombre, fam["actual"])
+            if paso not in pasos:
+                self.problemas.append(f"nivel.json: «{paso}» no es un paso de {nombre}; uso «{fam['actual']}»")
+                paso = fam["actual"]
+            self.pasos[nombre] = paso
+            normal.setdefault(fam["grupo"], [])[:0] = pasos[paso]
+        self.grupos = {"normal": normal, "suave": datos.get("suaves") or normal}
         self.normales, self.suaves = "normal", "suave"
         self.fecha = fecha.isoformat()
         self.usados = {}
@@ -322,7 +346,7 @@ class Textos:
             usados.add(e)
             partes.append(e)
         if len(partes) > 1:
-            texto = ", ".join(partes[:-1]) + " y " + partes[-1]
+            texto = "; ".join(partes[:-1]) + "; y " + partes[-1]
         else:
             texto = "".join(partes)
         return texto[0].upper() + texto[1:] + "." if texto else ""
@@ -506,7 +530,9 @@ def generar(fecha, args):
         reuniones, pausas = [], []  # en la oficina o de vacaciones, el calendario de trabajo no cuenta
     ventanas = restar(ventanas, pausas)  # las pausas mandan, también sobre «Mesa»
 
-    textos = Textos(SETS, fecha)
+    textos = Textos(SETS, fecha, NIVEL)
+    resumen.extend(textos.problemas)
+    resumen.append("pasos: " + ", ".join(f"{k} {v}" for k, v in textos.pasos.items()))
     avisos = calcular_avisos(fecha, ventanas, reuniones, textos, pausas)
     plan = {"fecha": fecha.isoformat()}
     if reuniones:
