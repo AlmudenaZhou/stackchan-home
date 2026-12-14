@@ -57,6 +57,7 @@ ICS_TRABAJO_FILE = env("ICS_TRABAJO_FILE", "/run/secrets/ics_trabajo")
 ICS_PERSONAL_FILE = env("ICS_PERSONAL_FILE", "/run/secrets/ics_personal")
 PERSONAL_FILTRO = env("PERSONAL_FILTRO", "")
 VENTANA_LABORABLE = env("VENTANA_LABORABLE", "08:00-18:00")
+DIAS_SEMANA = ["LUNES", "MARTES", "MIERCOLES", "JUEVES", "VIERNES", "SABADO", "DOMINGO"]
 COMIDA = env("COMIDA", "13:30-16:00")                    # pausa por defecto los días en casa; "" = sin pausa
 DIAS_LABORABLES = env("DIAS_LABORABLES", "0,1,2,3,4")   # 0 = lunes
 DIAS_OFICINA = env("DIAS_OFICINA", "1,2")               # martes y miércoles
@@ -511,18 +512,26 @@ def generar(fecha, args):
     if datos_p:
         personales = bloques_personal(datos_p, fecha)
 
+    # Horario y comida por día: VENTANA_VIERNES, COMIDA_VIERNES… mandan sobre
+    # los generales (COMIDA_<DÍA> vacío = ese día sin pausa de comida).
+    dia = DIAS_SEMANA[fecha.weekday()]
+    ventana_dia = os.environ.get(f"VENTANA_{dia}", VENTANA_LABORABLE)
+    comida_dia = os.environ.get(f"COMIDA_{dia}", COMIDA)
     ventanas = []
     if en_casa:
-        a, b = VENTANA_LABORABLE.split("-")
+        a, b = ventana_dia.split("-")
         ventanas.append((hm(a), hm(b)))
-    if en_casa and COMIDA:
+        if ventana_dia != VENTANA_LABORABLE:
+            resumen.append(f"horario de hoy: {ventana_dia}")
+    COMIDA_HOY = comida_dia
+    if en_casa and COMIDA_HOY:
         # Pausa de la comida por defecto, salvo que ese día haya un «Away» que
         # la toque: entonces mandan los «Away» de Outlook.
-        ca, cb = (hm(x) for x in COMIDA.split("-"))
+        ca, cb = (hm(x) for x in COMIDA_HOY.split("-"))
         if not any(a < cb and b > ca for a, b in pausas):
             pausas = unir(pausas + [(ca, cb)])
             reuniones = restar(reuniones, [(ca, cb)])
-            resumen.append(f"comida por defecto: {COMIDA}")
+            resumen.append(f"comida por defecto: {COMIDA_HOY}")
         else:
             resumen.append("comida: la marca un «Away» de Outlook")
     ventanas = unir(ventanas + personales)
@@ -636,9 +645,29 @@ def pasada(args):
             return
 
     escribir_atomico(SALIDA, nuevo, 0o644)
+    guardar_historial(fecha, nuevo)
     estado["huella"] = huella(nuevo)
     guardar_estado(estado_f, estado)
     log("avisos.json actualizado | " + " | ".join(resumen))
+
+
+def guardar_historial(fecha, datos):
+    """Copia del plan del día en ESTADO_DIR/historial/AAAA-MM-DD.json.
+
+    Se sobrescribe durante el día; al final queda el último plan, el que el
+    robot tuvo. Se guarda un año.
+    """
+    carpeta = os.path.join(ESTADO_DIR, "historial")
+    try:
+        os.makedirs(carpeta, mode=0o700, exist_ok=True)
+        escribir_atomico(os.path.join(carpeta, f"{fecha.isoformat()}.json"), datos, 0o600)
+        limite = time.time() - 366 * 86400
+        for nombre in os.listdir(carpeta):
+            ruta = os.path.join(carpeta, nombre)
+            if nombre.endswith(".json") and os.path.getmtime(ruta) < limite:
+                os.unlink(ruta)
+    except OSError as e:
+        log(f"no se pudo guardar el historial ({type(e).__name__})")
 
 
 def avisar_una_vez(clave, fecha, mensaje):

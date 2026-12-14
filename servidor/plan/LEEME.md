@@ -7,6 +7,7 @@ Genera `/mnt/datos/stackchan/avisos.json` cada 10 minutos a partir de dos calend
 - **Calendario de trabajo** (Outlook, publicado con «Can view when I'm busy»): según cómo se muestre cada evento (**Show as**):
   - **Busy / Tentative** (reuniones y bloques para concentrarse): sin avisos durante, set suave 5 minutos antes y mini set **5 minutos después de terminar** (margen de cortesía por si se alarga; `CORTESIA` en `compose.yaml`). Van también a `silencio`.
   - **Away** con hora (salir un rato, una comida distinta): sin avisos antes ni durante; al terminar, un mini set de vuelta a la mesa (si hay al menos 8 minutos libres). También manda sobre «Mesa».
+- **Viernes:** avisos de 8:00 a 15:00 y sin pausa de comida (`VENTANA_VIERNES` y `COMIDA_VIERNES` en `compose.yaml`; vale igual para cualquier día: `VENTANA_LUNES`, `COMIDA_JUEVES`…).
 - **Comida:** los días en casa, sin avisos de 13:30 a 16:00 y un mini set a las 16:00 (`COMIDA` en `compose.yaml`; `""` la quita). Si ese día hay un **Away** de Outlook que toque esa franja, la comida por defecto no se aplica y mandan los Away.
   - **Away** de todo el día (vacaciones): como un día de oficina.
   - **Free** y **Working elsewhere**: no cuentan.
@@ -31,7 +32,7 @@ Reglas: set suave 5 minutos antes de una reunión (si no te has movido en los ú
 |---|---|
 | `stackchan-home/servidor/plan/` | Este código (`plan.py`, `sets.json`, `Dockerfile`, `compose.yaml`, `prueba/`) |
 | `/root/stackchan-plan/ics_trabajo`, `ics_personal` (CT 100) | Los enlaces de los calendarios. Secretos: dueño 1002, permisos 400, carpeta 700. **Nunca en el repositorio ni en la carpeta compartida.** |
-| `/mnt/datos/stackchan-plan/estado/` | Copias de los calendarios y `estado.json` (permisos 700) |
+| `/mnt/datos/stackchan-plan/estado/` | Copias de los calendarios, `estado.json` y `historial/AAAA-MM-DD.json` (el plan de cada día, un año; permisos 700) |
 | `/mnt/datos/stackchan/avisos.json` | El resultado |
 
 ## Comandos (CT 100, en esta carpeta)

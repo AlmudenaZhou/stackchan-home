@@ -19,6 +19,8 @@ services:
       VENTANA_LABORABLE: "08:00-18:00"   # avisos automáticos los días laborables en casa
       CORTESIA: "5"                      # minutos sin avisos al acabar una reunión, por si se alarga
       COMIDA: "13:30-16:00"              # pausa sin avisos los días en casa; un «Away» de Outlook que la toque la sustituye
+      VENTANA_VIERNES: "08:00-15:00"     # los viernes se termina antes (VENTANA_<DÍA> y COMIDA_<DÍA> para cualquier día)
+      COMIDA_VIERNES: ""                 # los viernes, sin pausa de comida dentro del horario
       DIAS_OFICINA: "1,2"                # 0 = lunes; martes y miércoles en la oficina
       PERSONAL_FILTRO: ""                # vacío = todos los eventos del calendario personal
       INTERVALO: "600"
