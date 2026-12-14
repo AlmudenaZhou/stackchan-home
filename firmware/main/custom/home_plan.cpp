@@ -47,6 +47,7 @@
 
 #include <esp_http_client.h>
 #include <esp_timer.h>
+#include <esp_random.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
@@ -90,6 +91,12 @@ struct Estado {
 static Estado _estado;
 static bool silencio_manual();
 static int fin_franja_actual();
+static bool en_silencio();
+// Tecla M dentro de una franja: la franja queda anulada hasta su fin (solo esa).
+// Día como AAAAMMDD y minuto de fin; -1 = sin anular. Solo en memoria.
+static std::atomic<int> _voz_forzada_dia{0};
+static std::atomic<int> _voz_forzada_hasta{-1};
+static std::atomic<bool> _fin_reunion_ya{false};  // adelantar el aviso de fin de reunión
 static SemaphoreHandle_t _mutex = nullptr;
 static std::atomic<bool> _pedir_resumen{false};
 
@@ -466,7 +473,7 @@ static void mostrar_resumen()
         vTaskDelay(pdMS_TO_TICKS(500));
     }
 #if CONFIG_STACKCHAN_HOME_SILENCIO_TOTAL
-    if (silencio_manual() || fin_franja_actual() >= 0) return;  // en silencio, solo en pantalla
+    if (en_silencio()) return;  // en silencio, solo en pantalla
 #endif
     if (decir_local(texto)) return;
 #if CONFIG_STACKCHAN_HOME_VOZ_RESUMEN
@@ -505,6 +512,25 @@ static int fin_franja_actual()
     return fin;
 }
 
+static int dia_num()
+{
+    struct tm t = ahora_local();
+    return (t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + t.tm_mday;
+}
+
+// La tecla M anuló la franja en curso (la reunión acabó antes).
+static bool franja_anulada()
+{
+    return _voz_forzada_hasta.load() >= 0 && _voz_forzada_dia.load() == dia_num() &&
+           minuto_actual() < _voz_forzada_hasta.load();
+}
+
+// Silencio efectivo: el manual (tecla M) manda; si no, una franja que no esté anulada.
+static bool en_silencio()
+{
+    return silencio_manual() || (fin_franja_actual() >= 0 && !franja_anulada());
+}
+
 static std::string hhmm_local(int64_t utc)
 {
     time_t t = static_cast<time_t>(utc + desfase(utc));
@@ -526,7 +552,7 @@ static std::string estado_silencio()
         return "SCH1 OK SIL " + hhmm_local(ahora_utc() + (fin - ahora + 999999) / 1000000);
     }
     int ff = fin_franja_actual();
-    if (ff >= 0) {
+    if (ff >= 0 && !franja_anulada()) {
         char buf[24];
         snprintf(buf, sizeof(buf), "SCH1 OK SIL %02d:%02d", (ff / 60) % 24, ff % 60);
         return buf;
@@ -537,7 +563,7 @@ static std::string estado_silencio()
 // Pone o quita el indicador de silencio de la cara. Se llama cada segundo desde la tarea.
 static void actualizar_indicador()
 {
-    bool sil          = silencio_manual() || fin_franja_actual() >= 0;
+    bool sil          = en_silencio();
     _silencio_visible = sil;
     if (sil && !_indicador_vivo.load()) {
         LvglLockGuard lock;
@@ -596,11 +622,21 @@ static void atender_now(const MensajeNow& m)
     if (std::strncmp(t, "SIL ", 4) == 0) {
         int minutos = std::atoi(t + 4);
         if (minutos < 1 || minutos > 480) return;
-        _silencio_fin_us = esp_timer_get_time() + static_cast<int64_t>(minutos) * 60 * 1000000;
+        _silencio_fin_us   = esp_timer_get_time() + static_cast<int64_t>(minutos) * 60 * 1000000;
+        _voz_forzada_hasta = -1;  // el silencio manual manda sobre una franja anulada
         mclog::tagInfo(_tag, "silencio manual {} min (Cardputer)", minutos);
     } else if (std::strcmp(t, "VOZ") == 0) {
         _silencio_fin_us = 0;
         mclog::tagInfo(_tag, "silencio manual quitado (Cardputer)");
+        // Dentro de una franja: la reunión ha acabado antes. Se anula la franja hasta su
+        // fin y se adelanta el aviso de fin de reunión (o un mini set al azar).
+        int ff = fin_franja_actual();
+        if (ff >= 0 && hora_valida()) {
+            _voz_forzada_dia   = dia_num();
+            _voz_forzada_hasta = ff;
+            _fin_reunion_ya    = true;
+            mclog::tagInfo(_tag, "franja anulada hasta {:02d}:{:02d} (Cardputer): fin de reunión", (ff / 60) % 24, ff % 60);
+        }
     } else if (std::strncmp(t, "IDI", 3) == 0 && (t[3] == '\0' || t[3] == ' ')) {
         // "SCH1 IDI": pregunta el idioma; "SCH1 IDI es|en": lo cambia y reinicia para
         // conectar con el xiaozhi de ese idioma. En la nube no hay idioma que elegir.
@@ -694,7 +730,7 @@ static void aplicar_silencio_total()
 {
     static bool apagada      = false;  // palabra de activación apagada por nosotros
     static DeviceState antes = kDeviceStateUnknown;
-    const bool sil           = silencio_manual() || fin_franja_actual() >= 0;
+    const bool sil           = en_silencio();
     auto& app                = Application::GetInstance();
     const DeviceState st     = app.GetDeviceState();
 
@@ -729,6 +765,52 @@ static void aplicar_silencio_total()
 }
 #endif
 
+// Mini sets de reserva para cuando una reunión acaba antes y no tiene aviso propio.
+static const char* const kSetsReserva[] = {
+    "Reunión terminada. A moverse: 10 sentadillas y 10 círculos de hombros.",
+    "Reunión terminada. Arriba: 30 segundos de marcha en el sitio y estira los brazos.",
+    "Reunión terminada. Estira la espalda: 5 gatos-vaca y 10 elevaciones de talones.",
+    "Reunión terminada. Mini set: 5 zancadas por pierna y 10 rotaciones de cadera.",
+    "Reunión terminada. Levántate: 10 sentadillas y 20 segundos de plancha.",
+};
+
+// Tecla M dentro de una franja: dice ya el aviso de fin de esa reunión (el primero
+// pendiente entre ahora y el fin de la franja más 10 minutos) o, si no hay, un mini set.
+static void adelantar_fin_reunion()
+{
+    const int ahora = minuto_actual();
+    const int hasta = _voz_forzada_hasta.load() + 10;
+    const std::string dia = hoy();
+    Aviso a;
+    bool hay = false;
+
+    xSemaphoreTake(_mutex, portMAX_DELAY);
+    std::vector<Aviso>* lista = nullptr;
+    if (_estado.fechaAvisos == dia && _estado.avisosPropios) {
+        lista = &_estado.avisos;
+    } else {
+        generar_por_defecto(dia);
+        lista = &_estado.porDefecto;
+    }
+    for (auto& v : *lista) {
+        if (!v.hecho && v.minuto >= ahora && v.minuto <= hasta) {
+            v.hecho = true;
+            a       = v;
+            hay     = true;
+            break;
+        }
+    }
+    xSemaphoreGive(_mutex);
+
+    if (!hay) {
+        a.minuto = ahora;
+        a.tipo   = "movilidad";
+        a.texto  = kSetsReserva[esp_random() % (sizeof(kSetsReserva) / sizeof(kSetsReserva[0]))];
+    }
+    mclog::tagInfo(_tag, "fin de reunión adelantado: {}", hay ? "aviso de fin de reunión" : "mini set de reserva");
+    disparar_aviso(a, a.soloPantalla);
+}
+
 static void revisar_avisos()
 {
     std::string dia = hoy();
@@ -753,7 +835,7 @@ static void revisar_avisos()
     }
     xSemaphoreGive(_mutex);
 
-    const bool silencio = !toca.empty() && (silencio_manual() || fin_franja_actual() >= 0);
+    const bool silencio = !toca.empty() && (en_silencio());
     for (auto& a : toca) {
         disparar_aviso(a, silencio || a.soloPantalla);
         vTaskDelay(pdMS_TO_TICKS(3000));
@@ -800,6 +882,8 @@ static void tarea(void*)
             ultima_descarga = ahora_ms;
             primera         = false;
         }
+
+        if (_fin_reunion_ya.exchange(false)) adelantar_fin_reunion();
 
         if (_pedir_resumen.exchange(false)) {
             // Como mucho un resumen cada 30 s, por si el sensor da falsos toques.
