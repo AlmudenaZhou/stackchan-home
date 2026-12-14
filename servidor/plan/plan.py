@@ -285,22 +285,47 @@ def dia_en_casa(fecha):
 # ---------------------------------------------------------------- avisos
 
 class Textos:
+    """Cada mini set se compone con un ejercicio de cada grupo de sets.json.
+
+    Normal: brazos/espalda + abdomen + piernas (fuerza o dinámico) + un
+    estiramiento. Suave (antes de una reunión): un ejercicio de cada grupo
+    suave. Dentro del día no se repite un ejercicio de un grupo hasta haber
+    usado todos los de ese grupo.
+    """
+
+    ORDEN = {"normal": ["brazos", "abdomen", "piernas", "estiramiento"],
+             "suave": ["brazos", "abdomen", "piernas"]}
+
     def __init__(self, fichero, fecha):
         with open(fichero, encoding="utf-8") as f:
-            sets = json.load(f)["sets"]
-        self.normales = [s for s in sets if not s.get("suave")]
-        self.suaves = [s for s in sets if s.get("suave")] or self.normales
+            datos = json.load(f)
+        self.grupos = {"normal": datos["grupos"], "suave": datos.get("suaves") or datos["grupos"]}
+        self.normales, self.suaves = "normal", "suave"
         self.fecha = fecha.isoformat()
-        self.ultimo = None
+        self.usados = {}
 
     def _rng(self, minuto, tipo):
         return random.Random(f"{self.fecha}-{minuto}-{tipo}")
 
-    def _set(self, lista, minuto):
-        opciones = [s for s in lista if s["id"] != self.ultimo] or lista
-        s = self._rng(minuto, "set").choice(opciones)
-        self.ultimo = s["id"]
-        return s["texto"]
+    def _set(self, modo, minuto):
+        partes = []
+        for grupo in self.ORDEN[modo]:
+            lista = self.grupos[modo].get(grupo, [])
+            if not lista:
+                continue
+            clave = (modo, grupo)
+            usados = self.usados.setdefault(clave, set())
+            libres = [e for e in lista if e not in usados] or lista
+            if len(libres) == len(lista):
+                usados.clear()
+            e = self._rng(minuto, f"{modo}-{grupo}").choice(libres)
+            usados.add(e)
+            partes.append(e)
+        if len(partes) > 1:
+            texto = ", ".join(partes[:-1]) + " y " + partes[-1]
+        else:
+            texto = "".join(partes)
+        return texto[0].upper() + texto[1:] + "." if texto else ""
 
     def _elige(self, minuto, tipo, frases):
         return self._rng(minuto, tipo).choice(frases)

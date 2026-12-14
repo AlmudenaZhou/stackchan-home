@@ -16,7 +16,7 @@ Genera `/mnt/datos/stackchan/avisos.json` cada 10 minutos a partir de dos calend
 - **Ausencia de todo el día** en el calendario de trabajo (vacaciones): como un día de oficina.
 - **`dias.json`** (opcional, en la carpeta compartida `stackchan`): `{"casa": ["2026-12-09"], "oficina": ["2026-12-11"]}` cambia un día concreto.
 
-Reglas: set suave 5 minutos antes de una reunión (si no te has movido en los últimos 20); mini set al terminarla (o levantarse si la siguiente está muy cerca); tras 50 minutos sin moverte, cinta (10–15 minutos, si hay 25 libres) o mini set, alternando. Los sets están en `sets.json`. Los textos salen iguales en cada pasada del mismo día, así que Piper no repite trabajo.
+Reglas: set suave 5 minutos antes de una reunión (si no te has movido en los últimos 20); mini set al terminarla (o levantarse si la siguiente está muy cerca); tras 50 minutos sin moverte, cinta (10–15 minutos, si hay 25 libres) o mini set, alternando. Cada mini set se compone con **un ejercicio de cada grupo** de `sets.json`: brazos/espalda, abdomen, piernas y un estiramiento (sin pesas, con barra; en la línea de Hybrid Calisthenics). Antes de una reunión, un ejercicio suave de cada grupo de `suaves`. En un mismo día no se repite un ejercicio de un grupo hasta haber usado todos. Para cambiar ejercicios basta con editar `sets.json` y `docker compose up -d --build` (cada línea, como mucho unas 45 letras). Los textos salen iguales en cada pasada del mismo día, así que Piper no repite trabajo.
 
 ## Cuando algo falla
 

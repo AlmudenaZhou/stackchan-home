@@ -1,16 +1,69 @@
 {
-  "_nota": "Catálogo de mini sets. 'suave': true = para justo antes de una reunión. Cada 'texto' debe caber en un aviso (menos de 200 caracteres).",
-  "sets": [
-    {"id": "A", "suave": false, "texto": "8 sentadillas con codo a la rodilla contraria, 5 zancadas con giro de tronco por lado y 10 círculos de hombros."},
-    {"id": "B", "suave": false, "texto": "El mejor estiramiento del mundo, 4 por lado; 30 segundos en sentadilla profunda y 8 sentadillas con los brazos arriba."},
-    {"id": "C", "suave": false, "texto": "5 sentadillas laterales por lado, 10 bisagras de cadera con la espalda recta y 10 aperturas de pecho."},
-    {"id": "D", "suave": false, "texto": "5 gusanos hasta plancha, 5 zancadas spiderman por lado y 30 segundos de sentadilla profunda."},
-    {"id": "E", "suave": false, "texto": "En el suelo: 8 gato-vaca, 5 enhebrar la aguja por lado y 6 cambios de cadera noventa-noventa."},
-    {"id": "G", "suave": false, "texto": "20 segundos en bestia, 6 pasos de bestia a cangrejo alternando lados y 4 cangrejos con alcance por lado."},
-    {"id": "H", "suave": false, "texto": "8 saltos de rana, 6 pasos de simio por lado y 30 segundos de sentadilla profunda balanceándote."},
-    {"id": "I", "suave": false, "texto": "Desde bestia, 6 pasos de pierna por debajo por lado, 5 escorpiones en plancha por lado y gateo de oso: 4 pasos adelante y 4 atrás, dos veces."},
-    {"id": "J", "suave": false, "texto": "5 veces: sentadilla, manos al suelo, salto a plancha y vuelta arriba. Luego 4 planchas con rotación y 3 zancadas con giro por lado."},
-    {"id": "F", "suave": true, "texto": "10 elevaciones de talones, 6 codo a rodilla de pie por lado, 10 giros de tronco suaves y 5 sentadillas lentas."},
-    {"id": "K", "suave": true, "texto": "10 círculos de hombros, 8 sentadillas lentas, 5 bisagras de cadera y 30 segundos de respiración tranquila."}
-  ]
+  "_nota": "Sin pesas, con barra de dominadas, en la línea de Hybrid Calisthenics. Cada mini set lleva un ejercicio de cada grupo, en este orden: brazos/espalda, abdomen, piernas y un estiramiento. Los «suaves» son para justo antes de una reunión (sin estiramiento ni sudor). Cada línea, como mucho unas 45 letras, para que el aviso quepa.",
+  "grupos": {
+    "brazos": [
+      "8 flexiones",
+      "10 flexiones inclinadas en la mesa",
+      "5 dominadas o 3 bajadas lentas",
+      "8 remos invertidos bajo la mesa",
+      "30 segundos colgada de la barra",
+      "8 retracciones de escápulas en la barra",
+      "8 fondos de tríceps en una silla",
+      "8 flexiones con la cadera arriba",
+      "6 flexiones diamante",
+      "20 toques de hombro en plancha"
+    ],
+    "abdomen": [
+      "8 elevaciones de rodillas colgada",
+      "6 elevaciones de piernas colgada",
+      "20 segundos de hollow hold",
+      "30 segundos de plancha",
+      "20 segundos de plancha lateral por lado",
+      "10 dead bugs por lado",
+      "8 bird dogs por lado",
+      "15 escaladores por pierna",
+      "20 segundos de superman"
+    ],
+    "piernas": [
+      "12 sentadillas",
+      "8 sentadillas con salto",
+      "6 zancadas por pierna",
+      "6 búlgaras por pierna en la silla",
+      "12 puentes de glúteo",
+      "8 puentes de glúteo a una pierna",
+      "6 sentadillas laterales por lado",
+      "15 elevaciones de talones",
+      "30 segundos de sentadilla en la pared",
+      "8 subidas a la silla por pierna"
+    ],
+    "estiramiento": [
+      "el mejor estiramiento del mundo, 3 por lado",
+      "30 segundos en sentadilla profunda",
+      "paloma, 30 segundos por lado",
+      "flexión hacia los pies, 30 segundos",
+      "pecho en el marco de la puerta, 30 segundos",
+      "postura del niño, 30 segundos",
+      "6 gato-vaca",
+      "4 enhebrar la aguja por lado",
+      "6 cambios de cadera noventa-noventa",
+      "cuádriceps contra el sofá, 30 segundos por lado"
+    ]
+  },
+  "suaves": {
+    "brazos": [
+      "20 segundos colgada de la barra",
+      "10 flexiones contra la pared",
+      "10 círculos de hombros"
+    ],
+    "abdomen": [
+      "6 bird dogs por lado",
+      "10 giros de tronco suaves",
+      "6 dead bugs por lado"
+    ],
+    "piernas": [
+      "10 elevaciones de talones",
+      "5 sentadillas lentas",
+      "6 codo a rodilla de pie por lado"
+    ]
+  }
 }
