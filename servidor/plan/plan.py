@@ -64,6 +64,7 @@ INTERVALO = int(env("INTERVALO", "600"))
 
 # Reglas (minutos)
 AVISO_ANTES = 5       # set suave antes de una reunión
+CORTESIA = int(env("CORTESIA", "5"))  # minutos de margen tras una reunión, por si se alarga
 MIN_SENTADO = 50      # recordatorio si llevas este rato sin moverte
 HUECO_CINTA = 25      # hueco mínimo para proponer cinta
 HUECO_SET = 8         # hueco mínimo para un mini set
@@ -397,6 +398,8 @@ def calcular_avisos(fecha, ventanas, reuniones, textos, pausas=()):
             ultimo_mov = t
         if en_reunion[t]:
             continue
+        if any(0 <= t - f < CORTESIA for f in finales):
+            continue  # margen de cortesía: la reunión puede estar alargándose
         prox = next((a for a in inicios if a > t), None)
         limite = fin_ventana[t]
         libre = (min(prox, limite) if prox is not None else limite) - t
@@ -408,7 +411,7 @@ def calcular_avisos(fecha, ventanas, reuniones, textos, pausas=()):
         elif t in fin_pausas and separado and libre >= HUECO_SET:
             anadir(t, "movilidad", textos.vuelta_pausa(t))   # al volver de la comida
             ultimo_mov = t + DURACION_SET
-        elif t in finales and separado:
+        elif (t - CORTESIA) in finales and separado:
             if libre >= 10:
                 anadir(t, "movilidad", textos.despues_reunion(t))
                 ultimo_mov = t + DURACION_SET

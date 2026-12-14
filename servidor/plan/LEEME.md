@@ -5,7 +5,7 @@ Genera `/mnt/datos/stackchan/avisos.json` cada 10 minutos a partir de dos calend
 ## Qué hace
 
 - **Calendario de trabajo** (Outlook, publicado con «Can view when I'm busy»): según cómo se muestre cada evento (**Show as**):
-  - **Busy / Tentative** (reuniones y bloques para concentrarse): sin avisos durante, set suave 5 minutos antes y mini set al terminar. Van también a `silencio`.
+  - **Busy / Tentative** (reuniones y bloques para concentrarse): sin avisos durante, set suave 5 minutos antes y mini set **5 minutos después de terminar** (margen de cortesía por si se alarga; `CORTESIA` en `compose.yaml`). Van también a `silencio`.
   - **Away** con hora (salir un rato, una comida distinta): sin avisos antes ni durante; al terminar, un mini set de vuelta a la mesa (si hay al menos 8 minutos libres). También manda sobre «Mesa».
 - **Comida:** los días en casa, sin avisos de 13:30 a 16:00 y un mini set a las 16:00 (`COMIDA` en `compose.yaml`; `""` la quita). Si ese día hay un **Away** de Outlook que toque esa franja, la comida por defecto no se aplica y mandan los Away.
   - **Away** de todo el día (vacaciones): como un día de oficina.
